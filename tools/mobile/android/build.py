@@ -6,6 +6,7 @@ vendor/android before building. The generated test signing key stays in vendor.
 """
 import argparse
 import hashlib
+import json
 import os
 import re
 from pathlib import Path
@@ -21,6 +22,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--jdk', type=Path, required=True)
+    parser.add_argument('--bundle', type=Path, action='append', default=[], help='Embed a desktop ZIP package; repeat for multiple packages')
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -49,6 +51,21 @@ def main():
     # App-specific entry has no install link or network-dependent service worker.
     page = out / 'assets/web/index.html'
     html = re.sub(r'<footer>.*?</footer>', '', page.read_text(encoding='utf-8'), flags=re.DOTALL)
+    bundles = []
+    for index, package in enumerate(args.bundle):
+        with zipfile.ZipFile(package) as archive:
+            meta = json.loads(archive.read('manifest.json'))
+            if meta.get('format') != 'UTdrSpriteLibrary' or meta.get('schema') != 1:
+                raise ValueError('Invalid bundled package')
+            if archive.testzip() is not None:
+                raise ValueError('Corrupt bundled package')
+        filename = f'bundled-{index}.zip'
+        shutil.copy2(package, out / 'assets/web' / filename)
+        bundles.append({'file': filename, 'name': meta['name'], 'sha256': hashlib.sha256(package.read_bytes()).hexdigest()})
+    if bundles:
+        config = 'window.UTDR_BUNDLED_PACKS=' + json.dumps(bundles, ensure_ascii=True) + ';'
+        (out / 'assets/web/bundled-config.js').write_text(config, encoding='utf-8')
+        html = html.replace('<script type="module"', '<script src="bundled-config.js"></script><script type="module"')
     page.write_text(html, encoding='utf-8')
     res = out / 'res/drawable'
     res.mkdir(parents=True)
@@ -66,7 +83,7 @@ def main():
     key = vendor / 'offline-test.jks'
     if not key.exists():
         run(java / 'keytool.exe', '-genkeypair', '-keystore', key, '-storepass', 'android', '-keypass', 'android', '-alias', 'offline-test', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000', '-dname', 'CN=UTdrSpriteLibrary Local Test')
-    apk = out / 'UTdrSpriteLibrary-0.3.0-android.apk'
+    apk = out / ('UTdrSpriteLibrary-0.4.0-android-full.apk' if bundles else 'UTdrSpriteLibrary-0.4.0-android.apk')
     signer = tools / 'lib/apksigner.jar'
     run(java / 'java.exe', '-jar', signer, 'sign', '--ks', key, '--ks-pass', 'pass:android', '--ks-key-alias', 'offline-test', '--out', apk, out / 'aligned.apk')
     run(java / 'java.exe', '-jar', signer, 'verify', '--verbose', apk)

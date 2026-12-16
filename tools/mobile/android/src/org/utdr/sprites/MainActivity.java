@@ -20,6 +20,7 @@ public class MainActivity extends Activity {
  private void message(String text){runOnUiThread(()->Toast.makeText(this,text,Toast.LENGTH_LONG).show());}
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
+  io.execute(()->ShareCache.prune(new File(getFilesDir(),"exports"),System.currentTimeMillis()));
   FrameLayout root=new FrameLayout(this);root.setBackgroundColor(android.graphics.Color.BLACK);
   web=new WebView(this);root.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(root);
   // Resize the WebView viewport itself: WebView padding does not constrain
@@ -80,6 +81,7 @@ public class MainActivity extends Activity {
   }
   @JavascriptInterface public synchronized boolean finish(String id,String action)throws IOException{
    if(!Objects.equals(id,token)||stream==null||!Arrays.asList("save","share").contains(action))throw new IOException("Invalid export");stream.close();stream=null;final File ready=file;final Uri uri=new Uri.Builder().scheme("content").authority("org.utdr.sprites.exports").appendPath(token).appendPath(file.getName()).build();
+   if(action.equals("share"))ShareCache.mark(ready);
    runOnUiThread(()->{try{
     if(action.equals("share")){Intent intent=new Intent(Intent.ACTION_SEND).setType(ExportProvider.mime(ready.getName())).putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);intent.setClipData(ClipData.newRawUri("export",uri));startActivity(Intent.createChooser(intent,"分享素材"));}
     else if(pendingSave==null){pendingSave=ready;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(ExportProvider.mime(ready.getName())).putExtra(Intent.EXTRA_TITLE,ready.getName()),11);}

@@ -18,6 +18,43 @@ from library import Package, make_package, sha
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def check_sprite_counts(work, source, api, job):
+    # Simulate a third-party ZIP with its own manifest formatting and all-resource summary.
+    with zipfile.ZipFile(source) as z:
+        manifest = json.loads(z.read('manifest.json')) | {'game': 'GM'}
+        original = json.loads(z.read('catalog.json'))['items'][0]['variants'][0]
+        png = z.read('images/0.png')
+    manifest_bytes = (json.dumps(manifest, indent=2) + '\n').encode()
+    image = original['frames'][0]
+    variants = [original | {'id': str(i) * 64, 'name': f'spr_{i}', 'chapters': [], 'frames': frames}
+                for i, frames in enumerate(([image], [image, {'missing': True}], [{'error': 'failed'}], []))]
+    for count in (1, 0):
+        source_zip = work / f'counts-{count}.zip'
+        sprites = variants[1 - count:]
+        catalog = {'schema': 1, 'summary': {'no_texture_resources': 100},
+                   'items': [{'kind': 'sprite', 'variants': sprites},
+                             {'kind': 'background', 'variants': [variants[0]]},
+                             {'kind': 'font', 'variants': [variants[-1]]}]}
+        with zipfile.ZipFile(source_zip, 'x') as z:
+            z.writestr('manifest.json', manifest_bytes)
+            z.writestr('catalog.json', json.dumps(catalog))
+            z.writestr(image['image'], png)
+        expected = {'complete': count, 'partial': 1, 'no_bitmap': 2}
+        imported = job(api('/api/library/import', {'path': str(source_zip)}))
+        pid = imported['package_id']
+        assert not imported['duplicate'] and imported['sprite_counts'] == expected
+        info, = api('/api/libraries')['packages']
+        assert info['count'] == len(sprites) and info['sprite_counts'] == expected
+        assert sum(v['complete'] for v in api('/api/catalog?package=' + pid)) == count
+        out = work / f'unchanged-{count}.zip'
+        api('/api/library/save', {'id': pid, 'path': str(out)})
+        with zipfile.ZipFile(out) as z:
+            assert z.read('manifest.json') == manifest_bytes
+        duplicate = job(api('/api/library/import', {'path': str(out)}))
+        assert duplicate['duplicate'] and duplicate['package_id'] == pid and duplicate['sprite_counts'] == expected
+        api('/api/library/delete', {'id': pid})
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--backend', type=Path)
@@ -63,6 +100,18 @@ def main():
         p.mkdir(parents=True)
         (p / 'data.win').write_bytes(b'fixture')
     assert [ch for ch, _ in discover(chapters, 'DR')] == [2, 5, 8]
+    game_dir = chapters / 'chapter2_windows'
+    direct = game_dir / '其它 项目.WIN'
+    direct.write_bytes(b'only the selected file')
+    assert discover(game_dir, 'UT') == [(None, game_dir / 'data.win')]
+    assert discover(direct, 'GM') == [(None, direct)]
+    (game_dir / 'folder.win').mkdir()
+    for invalid in (game_dir, game_dir / 'folder.win', game_dir / 'missing.win', zip1):
+        try:
+            discover(invalid, 'GM')
+            raise AssertionError('Invalid .win input accepted')
+        except ValueError as error:
+            assert '.win' in str(error)
     data = work / 'data'
     ready = work / 'ready.json'
     process = None
@@ -105,6 +154,8 @@ def main():
     try:
         start()
         assert api('/api/settings')['presets'] == []
+        views = {'detail': {'format': 'png-all', 'scale': 1, 'fps': None}}
+        assert api('/api/settings', {'view_options': views})['view_options']['detail']['fps'] == 3.75
         assert api('/api/settings')['card_width'] == 230
         assert api('/api/settings', {'card_width': 360})['card_width'] == 360
         for width in (179, 361, 230.5, True, '230', None):
@@ -114,6 +165,7 @@ def main():
             except urllib.error.HTTPError as error:
                 assert error.code == 400
         assert api('/api/libraries')['packages'] == []
+        check_sprite_counts(work, zip1, api, job)
         p1 = job(api('/api/library/import', {'path': str(zip1)}))['package_id']
         p2 = job(api('/api/library/import', {'path': str(zip2)}))['package_id']
         assert p1 != p2
@@ -143,6 +195,7 @@ def main():
         with zipfile.ZipFile(target) as z:
             saved=json.loads(z.read('manifest.json'))
             assert saved['name']=='Renamed DR' and saved['version']=='2.0' and saved['language']=='中文补丁'
+            assert 'sprite_counts' not in saved and 'count' not in saved
             assert z.read('images/0.png')==(source/'images/0.png').read_bytes()
         exported_hash=sha(target)
         try:

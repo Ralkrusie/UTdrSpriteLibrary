@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import sqlite3
 import sys
@@ -15,12 +16,14 @@ import zipfile
 from encoder import settings
 from export_files import named_entries, signature, find_duplicate
 from export_service import export_batch, label
-from import_game import extract
+from import_game import GAME_KINDS, check_destination, extract, package_metadata
 from library import LibraryStore, make_package
 from preferences import Preferences
 
-VERSION = '0.3.0'
+VERSION = '0.4.0'
 CONTRACT = 1
+RANGE_MINIMUMS = {'width': 1, 'height': 1, 'frames': 0}
+SORT_ORDERS = ('catalog', 'name', 'name-desc', 'area', 'area-desc', 'frames', 'frames-desc')
 ROOT = Path(__file__).resolve().parents[2] if not getattr(sys, 'frozen', False) else Path(sys.executable).resolve().parent
 EXIT_CODES = {0: 'success', 1: 'internal_error', 2: 'invalid_argument', 3: 'not_found',
               4: 'conflict', 5: 'io_error', 6: 'export_failed', 130: 'cancelled'}
@@ -43,7 +46,7 @@ def parser():
                         help='Emit one UTF-8 JSON result (including errors) on stdout')
     common.add_argument('--data', type=Path, default=argparse.SUPPRESS,
                         help='Data directory; overrides UTDR_DATA_DIR and the platform default')
-    root = Parser(prog='utdr', description='UT/DR sprite management and export, for people and automation.', parents=[common])
+    root = Parser(prog='utdr', description='Manage and export sprites from UT, DR and other compatible GameMaker projects.', parents=[common])
     commands = root.add_subparsers(dest='command', required=True, parser_class=Parser)
 
     def command(parent, name, help):
@@ -55,11 +58,17 @@ def parser():
     def package(p):
         p.add_argument('--package', required=True, help='Full package ID from packages list/import')
 
-    def filters(p):
-        p.add_argument('--query', default='', help='Case-insensitive substring of resource name')
+    def filters(p, *, selection=False):
+        p.add_argument('--query', default='', help='Match all space-separated name fragments ignoring case. -word excludes, - alone is literal')
         p.add_argument('--chapter', type=int, help='Filter by chapter number')
         p.add_argument('--multi-frame', action='store_true', help='Only animations with at least two frames')
-        p.add_argument('--favorites', action='store_true', help='Only favorites; preserve catalog order')
+        p.add_argument('--favorites', action='store_true', help='Only favorites')
+        for field, minimum in RANGE_MINIMUMS.items():
+            unit = 'frame count' if field == 'frames' else field + ' in original pixels'
+            for bound in ('min', 'max'):
+                p.add_argument(f'--{bound}-{field}', type=int, help=f'Inclusive {bound} {unit} (integer >= {minimum})')
+        p.add_argument('--sort', choices=SORT_ORDERS, default=None if selection else 'catalog',
+                       help='Stable order by natural name, width × height or frame count. Default: catalog')
 
     def selection(p):
         package(p)
@@ -67,7 +76,7 @@ def parser():
         select.add_argument('--id', action='append', help='Variant ID or package:variant ID; repeat for multiple sprites')
         select.add_argument('--ids-file', help='UTF-8 JSON array of IDs; - reads stdin')
         select.add_argument('--all', action='store_true', help='Explicitly select all matching sprites')
-        filters(p)
+        filters(p, selection=True)
 
     def options(p):
         p.add_argument('--format', choices=['png', 'gif', 'apng', 'mov'], help='Default: apng; PNG exports all frames unless --frame is set')
@@ -90,8 +99,8 @@ def parser():
     p = command(packages, 'remove', 'Remove the managed ZIP only; keep settings and exports'); package(p)
     p.add_argument('--yes', action='store_true', help='Required explicit deletion confirmation')
     p = command(packages, 'create', 'Windows only: read game data and import a new package')
-    p.add_argument('--game', type=Path, required=True, help='Game directory (never written)')
-    p.add_argument('--kind', choices=['UT', 'DR'], required=True)
+    p.add_argument('--game', type=Path, required=True, help='Read-only UT/DR directory or single GameMaker .win file for GM')
+    p.add_argument('--kind', choices=GAME_KINDS, required=True)
     p.add_argument('--name', required=True)
     p.add_argument('--version', default='')
     p.add_argument('--language', default='')
@@ -176,19 +185,55 @@ def resolve_id(store, pid, key):
         raise CliError(3, 'Sprite not found', {'id': key}) from None
 
 
+def natural_name(sprite):
+    parts = re.split(r'([0-9]+)', sprite['name'].casefold())
+    for i in range(1, len(parts), 2):
+        digits = parts[i].lstrip('0')
+        parts[i] = (len(digits), digits)
+    return parts
+
+
+def sprite_area(sprite):
+    w, h = sprite['width'], sprite['height']
+    return w * h if type(w) is int and type(h) is int else 0
+
+
 def filtered(store, args):
     if args.chapter is not None and args.chapter < 1:
         raise CliError(2, '--chapter must be positive')
-    return [v for v in store.summaries(args.package)
-            if args.query.casefold() in v['name'].casefold()
-            and (args.chapter is None or args.chapter in v['chapters'])
-            and (not args.multi_frame or v['count'] > 1)
-            and (not args.favorites or v['favorite'])]
+    terms = [(t[1:], False) if t.startswith('-') and t != '-' else (t, True)
+             for t in args.query.casefold().split()]
+    ranges = []
+    for field, minimum in RANGE_MINIMUMS.items():
+        low, high = getattr(args, 'min_' + field), getattr(args, 'max_' + field)
+        if low is None and high is None:
+            continue
+        low = minimum if low is None else low
+        if low < minimum or (high is not None and high < low):
+            raise CliError(2, f'Expected {minimum} <= --min-{field} <= --max-{field}')
+        ranges.append(('count' if field == 'frames' else field, low, high))
+
+    def matches(v):
+        name = v['name'].casefold()
+        return ((args.chapter is None or args.chapter in v['chapters'])
+                and (not args.multi_frame or v['count'] > 1)
+                and (not args.favorites or v['favorite'])
+                and all((text in name) == include for text, include in terms)
+                and all(type(v[k]) is int and low <= v[k] and (high is None or v[k] <= high)
+                        for k, low, high in ranges))
+
+    items = [v for v in store.summaries(args.package) if matches(v)]
+    order = args.sort or 'catalog'
+    if order != 'catalog':
+        keys = {'name': natural_name, 'area': sprite_area, 'frames': lambda v: v['count']}
+        items.sort(key=keys[order.removesuffix('-desc')], reverse=order.endswith('-desc'))
+    return items
 
 
 def select(store, args):
-    if not args.all and (args.query or args.chapter is not None or args.multi_frame or args.favorites):
-        raise CliError(2, 'Filters require --all; explicit IDs are never silently filtered')
+    bounded = any(getattr(args, bound + field) is not None for field in RANGE_MINIMUMS for bound in ('min_', 'max_'))
+    if not args.all and (args.query or args.chapter is not None or args.multi_frame or args.favorites or bounded or args.sort):
+        raise CliError(2, 'Filters and sorting require --all; explicit IDs retain their order')
     if args.all:
         keys = [v['id'] for v in filtered(store, args)]
     elif args.ids_file:
@@ -222,7 +267,7 @@ def export_options(args, prefs):
         source = preset(prefs, args.preset)
         overrides = {k: source[k] for k in ('format', 'scale', 'fps') if k in source}
     values = {'format': 'apng', 'scale': 5, 'fps': 3.75} | overrides
-    settings({}, values)
+    values['fps'] = settings({}, values)[1]
     if getattr(args, 'frame', None) is not None:
         if values['format'] != 'png' or args.frame < 0:
             raise CliError(2, '--frame requires --format png and a nonnegative index')
@@ -263,8 +308,6 @@ def create_package(store, args, data):
     if sys.platform != 'win32':
         raise CliError(2, 'Game extraction is currently Windows-only; use packages import with a ZIP')
     game = args.game.expanduser().resolve()
-    if data.is_relative_to(game):
-        raise CliError(2, 'Data directory must be outside the game directory')
     if not args.name.strip() or len(args.name.strip()) > 120 or max(len(args.version), len(args.language)) > 500:
         raise CliError(2, 'Name must be 1–120 characters; version/language at most 500')
     bundled = ROOT / 'extractor/SpriteExtractor.exe'
@@ -279,12 +322,10 @@ def create_package(store, args, data):
         work = Path(temp)
         evidence = extract(game, tool, work / 'extracted', args.kind, args.version,
                            progress=lambda message: print(message, file=sys.stderr, flush=True))
-        metadata = {'game': args.kind, 'name': args.name.strip(), 'version': args.version, 'language': args.language,
-            'sources': [{'file': Path(p).parent.name + '/' + Path(p).name, 'sha256': digest} for p, digest in evidence['inputs'].items()],
-            'extractor': {k: evidence[k] for k in ('umt_sha256', 'export_script_sha256', 'extractor_sha256', 'umt_library_sha256') if k in evidence}}
+        metadata = package_metadata(args.kind, args.name.strip(), args.version, args.language, evidence)
         source = make_package(work / 'extracted', work / 'package.zip', metadata)
         pid, duplicate = store.import_zip(source)
-    return {'package': store.metadata(pid) | {'id': pid}, 'duplicate': duplicate}
+    return {'package': store.package_info(pid), 'duplicate': duplicate}
 
 
 def run(args, root):
@@ -293,19 +334,21 @@ def run(args, root):
     if args.command == 'schema':
         return {'cli_schema': CONTRACT, 'commands': describe(root)['commands'],
                 'global_arguments': describe(root)['arguments'], 'exit_codes': EXIT_CODES,
-                'limits': {'scale': [0.25, 20], 'fps': [0.1, 120], 'page_size': [1, 1000], 'frame_index_base': 0},
+                'limits': {'scale': [0.25, 20], 'fps': [0.1, 120], 'page_size': [1, 1000], 'frame_index_base': 0,
+                           'filter_minimums': RANGE_MINIMUMS},
                 'result': {'schema_version': 1, 'ok': 'boolean', 'command': 'string', 'data': 'success payload',
                            'error': {'code': 'stable string', 'message': 'human readable', 'details': 'optional object'}},
                 'notes': ['Commands never prompt or open a GUI.', '--json works before or after subcommands.',
-                          'Use IDs, not display names. Filters require --all for mutations/exports.',
+                          'Use IDs, not display names. Filters and sorting require --all for mutations/exports.',
+                          'Ranges include both endpoints. Sort after filtering and before pagination. Ties keep catalog order.',
                           '--help is text; use schema --json for machine discovery.',
                           'Game extraction is Windows-only. --dry-run validates but does not encode files.']}
     data = args.data.expanduser().resolve() if hasattr(args, 'data') else default_data()
     if args.command == 'paths':
         return {'data': str(data), 'runtime': str(ROOT), 'packages': str(data / 'packages'), 'game_import': sys.platform == 'win32'}
     # Check before Preferences/LibraryStore create any directories inside a game.
-    if args.command == 'packages' and args.action == 'create' and data.is_relative_to(args.game.expanduser().resolve()):
-        raise CliError(2, 'Data directory must be outside the game directory')
+    if args.command == 'packages' and args.action == 'create':
+        check_destination(args.game.expanduser().resolve(), args.kind, data)
     with library(data) as (store, prefs):
         if hasattr(args, 'package') and args.package not in store.packages:
             raise CliError(3, 'Package not found', {'id': args.package, 'load_errors': store.errors})
@@ -317,17 +360,17 @@ def run(args, root):
                     pid, duplicate = store.import_zip(args.path.expanduser().resolve())
                 except (KeyError, TypeError, zipfile.BadZipFile) as error:
                     raise CliError(2, 'Invalid package: ' + str(error)) from None
-                return {'package': store.metadata(pid) | {'id': pid}, 'duplicate': duplicate}
+                return {'package': store.package_info(pid), 'duplicate': duplicate}
             if args.action == 'create':
                 return create_package(store, args, data)
             if args.action == 'info':
-                return next(p for p in store.list() if p['id'] == args.package)
+                return store.package_info(args.package)
             if args.action == 'edit':
                 values = {k: getattr(args, k) for k in ('name', 'version', 'language') if getattr(args, k) is not None}
                 if not values:
                     raise CliError(2, 'Supply at least one of --name, --version, --language')
                 store.edit_metadata(args.package, values)
-                return store.metadata(args.package) | {'id': args.package}
+                return store.package_info(args.package)
             if args.action == 'export':
                 out = args.output.expanduser().resolve()
                 if out.suffix.lower() != '.zip':
@@ -373,7 +416,7 @@ def run(args, root):
                 current = preset(prefs, args.id)
                 values = {k: (getattr(args, k) if getattr(args, k) is not None else current.get(k, values[k]))
                           for k in ('format', 'scale', 'fps')}
-                settings({}, values)
+                values['fps'] = settings({}, values)[1]
             elif len(items) >= 200:
                 raise CliError(2, 'At most 200 presets')
             result = values | {'name': args.name.strip(), 'id': args.id or uuid.uuid4().hex}
@@ -406,18 +449,28 @@ def run(args, root):
     raise CliError(2, 'Unknown command')
 
 
+def package_label(package):
+    counts = package['sprite_counts']
+    usable = f"完整可用 {counts['complete']}" if counts['complete'] else '没有完整可用的精灵'
+    details = [package['name'], package['game'], package['version'], f"{package['count']} 个精灵",
+               usable, f"部分缺帧 {counts['partial']}", f"无位图 {counts['no_bitmap']}"]
+    return ' · '.join(filter(None, details)) + '\n  ' + package['id']
+
+
 def human_result(command, data):
     if command == 'packages list':
         print(f"{len(data['packages'])} 个素材包 · {data['data_dir']}")
         for p in data['packages']:
-            print(f"{p['name']} · {p['game']} · {p['version']} · {p['count']} 个精灵\n  {p['id']}")
+            print(package_label(p))
         for error in data['load_errors']:
             print('无法加载：' + error, file=sys.stderr)
+    elif command in ('packages create', 'packages import'):
+        print(('素材包已存在' if data['duplicate'] else '已导入') + ' · ' + package_label(data['package']))
     elif command == 'sprites list':
         print(f"匹配 {data['total']} 项 · 偏移 {data['offset']} · 本次 {len(data['items'])} 项")
         for v in data['items']:
-            chapter = '/'.join(map(str, v['chapters'])) or 'UT'
-            print(f"{'★' if v['favorite'] else ' '} {v['name']} · Ch {chapter} · {v['count']} 帧\n  {v['id']}")
+            chapter = 'Ch ' + '/'.join(map(str, v['chapters'])) if v['chapters'] else v['game']
+            print(f"{'★' if v['favorite'] else ' '} {v['name']} · {chapter} · {v['count']} 帧\n  {v['id']}")
         if data['next_offset'] is not None:
             print(f"下一页：--offset {data['next_offset']}")
     elif command == 'presets list':
@@ -434,6 +487,10 @@ def human_result(command, data):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    # argparse would treat a lone exclusion such as --query -idle as another flag.
+    for i in range(len(argv) - 2, -1, -1):
+        if argv[i] == '--query' and re.match(r'^-[^-]', argv[i+1]):
+            argv[i:i+2] = ['--query=' + argv[i+1]]
     as_json = '--json' in argv
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, 'reconfigure'):

@@ -1,4 +1,4 @@
-"""Local-only UT/DR package browser and queued exporter."""
+"""Local-only sprite package browser and queued exporter."""
 import argparse
 import json
 import mimetypes
@@ -17,10 +17,11 @@ from urllib.parse import parse_qs, unquote, urlparse
 from encoder import settings
 from export_files import named_entries, signature, find_duplicate
 from export_service import export_batch, label
-from import_game import extract
+from import_game import DIRECTORY_GAMES, GAME_KINDS, check_destination, extract, package_metadata
 from library import LibraryStore, make_package, sha
 from lifecycle import bind_to_parent
 from preferences import Preferences
+from ui_settings import read_settings, update_settings
 
 FROZEN = getattr(sys, 'frozen', False)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parents[2]
@@ -108,7 +109,7 @@ def main():
             else:
                 kind = body.get('game')
                 name = str(body.get('name', '')).strip()
-                if kind not in ('UT', 'DR') or not name:
+                if kind not in (GAME_KINDS if mode == 'game' else DIRECTORY_GAMES) or not name:
                     raise ValueError('请选择游戏并填写素材包名称')
                 version = str(body.get('version', '')).strip()
                 language = str(body.get('language', '')).strip()
@@ -116,8 +117,7 @@ def main():
                     if sys.platform != 'win32':
                         raise ValueError('此平台暂未支持从游戏制作素材包，请导入 ZIP 素材包')
                     game = Path(body['path']).resolve()
-                    if data.is_relative_to(game):
-                        raise ValueError('游戏目录与工具数据目录必须分开')
+                    check_destination(game, kind, data)
                     umt = Path(body.get('umt') or bundled_umt).resolve()
                     if not umt.is_file():
                         raise ValueError('请指定 SpriteExtractor.exe 或 UndertaleModCli.exe')
@@ -128,17 +128,17 @@ def main():
                     evidence = json.loads((extracted / 'provenance.json').read_text(encoding='utf-8')) if (extracted / 'provenance.json').exists() else {'inputs': {}}
                 else:
                     raise ValueError('无效导入方式')
-                sources = [{'file': Path(p).parent.name + '/' + Path(p).name, 'sha256': digest} for p, digest in evidence['inputs'].items()]
-                source = make_package(extracted, work / 'package.zip', {'game': kind, 'name': name,
-                    'version': version, 'language': language, 'sources': sources,
-                    'extractor': {k: evidence[k] for k in ('umt_sha256', 'export_script_sha256', 'extractor_sha256', 'umt_library_sha256') if k in evidence}}, cancel=lambda: job['cancel'])
+                metadata = package_metadata(kind, name, version, language, evidence)
+                source = make_package(extracted, work / 'package.zip', metadata, cancel=lambda: job['cancel'])
             if job['cancel']:
                 raise InterruptedError()
             progress('正在校验并导入素材包…')
             with lock:
                 pid, duplicate = store.import_zip(source, cancel=lambda: job['cancel'])
                 prefs.set('selected', pid)
-            job.update(done=1, success=1, package_id=pid, current='素材包已存在' if duplicate else '已导入')
+            job.update(done=1, success=1, package_id=pid, duplicate=duplicate,
+                       sprite_counts=store.packages[pid].sprite_counts,
+                       current='素材包已存在' if duplicate else '已导入')
 
     def export(job, entries, options):
         def progress(done, success, errors, current):
@@ -188,7 +188,7 @@ def main():
                     with lock:
                         return self.reply(store.summaries(pid))
                 if path == '/api/settings':
-                    return self.reply({'output_dir': prefs.output_dir, 'presets': prefs.get('presets', []), 'card_width': prefs.get('card_width', 230), 'view_options': prefs.get('view_options', {})})
+                    return self.reply(read_settings(prefs))
                 if path.startswith('/api/variant/'):
                     with lock:
                         package, v = store.resolve(path.rsplit('/', 1)[-1])
@@ -205,7 +205,7 @@ def main():
                 if path == '/ui-heart.png':
                     file = UI / 'ui-assets/spr_dodgeheart_0.png' if FROZEN else ROOT / 'assets/ui/spr_dodgeheart_0.png'
                     return self.bytes(file.read_bytes(), 'image/png')
-                if path in ('/', '/app.js', '/style.css', '/drag-ui.js', '/library-ui.js'):
+                if path in ('/', '/app.js', '/browse.js', '/preview.js', '/style.css', '/drag-ui.js', '/library-ui.js'):
                     file = UI / ('index.html' if path == '/' else path[1:])
                     if not file.exists() and path == '/drag-ui.js':
                         file = UI.parent / 'desktop' / 'drag-ui.js'
@@ -226,32 +226,8 @@ def main():
                 if route == '/api/validate-output':
                     return self.reply({'output_dir': prefs.set_output(body['output_dir'], False)})
                 if route == '/api/settings':
-                    if 'view_options' in body:
-                        views = body['view_options']
-                        if not isinstance(views, dict) or set(views) - {'batch', 'detail'}:
-                            raise ValueError('Invalid view settings')
-                        for key, value in views.items():
-                            if not isinstance(value, dict) or value.get('format') not in ('png', 'png-all', 'gif', 'apng', 'mov'):
-                                raise ValueError('Invalid export settings')
-                            settings({}, dict(value, format='png' if value['format']=='png-all' else value['format']))
-                        prefs.set('view_options', prefs.get('view_options', {}) | views)
-                    if 'card_width' in body:
-                        width = body['card_width']
-                        if type(width) is not int or not 180 <= width <= 360:
-                            raise ValueError('卡片宽度范围为 180–360 px')
-                        prefs.set('card_width', width)
-                    if 'output_dir' in body:
-                        prefs.set_output(body['output_dir'])
-                    if 'presets' in body:
-                        presets = body['presets']
-                        if not isinstance(presets, list) or len(presets) > 200:
-                            raise ValueError('预设数量无效')
-                        for p in presets:
-                            settings({}, p)
-                            if not isinstance(p.get('id'), str) or not str(p.get('name', '')).strip():
-                                raise ValueError('预设名称无效')
-                        prefs.set('presets', presets)
-                    return self.reply({'output_dir': prefs.output_dir, 'presets': prefs.get('presets', []), 'card_width': prefs.get('card_width', 230), 'view_options': prefs.get('view_options', {})})
+                    with lock:
+                        return self.reply(update_settings(prefs, body))
                 if route == '/api/favorite':
                     with lock:
                         ids = body.get('ids', [body.get('id')])
@@ -315,8 +291,7 @@ def main():
                         if any(p.id != package.id for p, _ in entries):
                             raise ValueError('一次导出请选择同一素材包')
                         options = body['options'] if route == '/api/export' else {'format': 'png', 'scale': 1, 'fps': 3.75, 'original': True}
-                        for _, v in entries:
-                            settings(v, options)
+                        options['fps'] = settings(entries[0][1], options)[1]
                         destination = Path(prefs.set_output(body.get('output_dir', prefs.output_dir), body.get('remember_output', True) is not False))
                         category = label(store.metadata(package.id)['name']) + '_' + package.id[:12]
                         fingerprint = signature(entries, options)

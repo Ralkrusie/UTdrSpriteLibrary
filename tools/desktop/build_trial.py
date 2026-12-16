@@ -58,6 +58,6 @@ def main():
   for name,digest in profile['files'].items():
    if Path(name).name!=name or hashlib.sha256((source/name).read_bytes()).hexdigest()!=digest:raise ValueError('Extractor file checksum mismatch: '+name)
   shutil.copytree(source,backend/'extractor')
- (out/'使用说明.txt').write_text('UTdrSpriteLibrary · Windows x64\n\n完整解压到可写目录后双击 SpriteLibrary.exe。\n在“管理素材包”中导入 ZIP；也可指定游戏目录，只读提取并制作素材包。未知版本可留空。\n素材包保存在 data/packages，个人设置保存在 data/personal，默认导出位于 data/exports。不要单独移动后端或运行依赖。\n收藏对应当前素材包的原始条目。删除素材包会保留导出与个人设置。\n预览只使用临时缓存；开始拖拽时保存文件，取消拖拽仍保留。MOV 为 qtrle 无损透明单轮动画，接收软件的兼容性需实际确认。\n不附带游戏素材包；界面资源说明见 ASSET_NOTICE.md。许可文件位于根目录、licenses 与 backend/licenses。\n测试版下载与反馈：https://github.com/Ralkrusie/UTdrSpriteLibrary/releases\n',encoding='utf-8-sig')
+ (out/'使用说明.txt').write_text('UTdrSpriteLibrary · Windows x64\n\n完整解压到可写目录后双击 SpriteLibrary.exe。\n在“管理素材包”中导入 ZIP，或选择“从游戏制作素材包”。UT／DR 选择游戏目录，其它 GameMaker 项目直接选择兼容的 .win 文件。只读提取，未知版本可留空。\n素材包保存在 data/packages，个人设置保存在 data/personal，默认导出位于 data/exports。不要单独移动后端或运行依赖。\n收藏对应当前素材包的原始条目。删除素材包会保留导出与个人设置。\n预览只使用临时缓存；开始拖拽时保存文件，取消拖拽仍保留。MOV 为 qtrle 无损透明单轮动画，接收软件的兼容性需实际确认。\n不附带游戏素材包；界面资源说明见 ASSET_NOTICE.md。许可文件位于根目录、licenses 与 backend/licenses。\n测试版下载与反馈：https://github.com/Ralkrusie/UTdrSpriteLibrary/releases\n',encoding='utf-8-sig')
  print(out,flush=True)
 if __name__=='__main__':main()

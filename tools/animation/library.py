@@ -1,4 +1,4 @@
-"""UT/DR package format v1. ZIPs are immutable; user data lives elsewhere."""
+"""Sprite package format v1. ZIPs are immutable; user data lives elsewhere."""
 import copy
 import hashlib
 import io
@@ -10,6 +10,7 @@ import uuid
 import zipfile
 from pathlib import Path, PurePosixPath
 from PIL import Image
+from import_game import GAME_KINDS
 
 
 def sha(path):
@@ -54,8 +55,8 @@ class Package:
                 raise ValueError('素材包超过 8 GiB')
             self.metadata = json.loads(self.zip.read('manifest.json'))
             m = self.metadata
-            if m.get('format') != 'UTdrSpriteLibrary' or m.get('schema') != 1 or m.get('game') not in ('UT', 'DR'):
-                raise ValueError('不是支持的 UT／DR 素材包（格式版本 1）')
+            if m.get('format') != 'UTdrSpriteLibrary' or m.get('schema') != 1 or m.get('game') not in GAME_KINDS:
+                raise ValueError('不是支持的 UTdrSpriteLibrary 素材包（格式版本 1）')
             for key in ('name', 'version', 'language'):
                 if not isinstance(m.get(key), str) or len(m[key]) > 500:
                     raise ValueError('素材包信息不完整')
@@ -66,6 +67,8 @@ class Package:
                     raise ValueError('无效来源摘要')
             catalog = json.loads(self.zip.read('catalog.json'))
             self.variants = {}
+            # Count sprite variants once, independent of the extractor's all-resource report.
+            self.sprite_counts = {'complete': 0, 'partial': 0, 'no_bitmap': 0}
             refs = {}
             for group in catalog['items']:
                 if group['kind'] != 'sprite':
@@ -79,6 +82,7 @@ class Package:
                         raise ValueError('章节无效')
                     if len(v['frames']) > 10000:
                         raise ValueError('素材帧数过多')
+                    bitmaps = 0
                     for f in v['frames']:
                         if 'image' in f:
                             name = image_name(f['image'])
@@ -90,6 +94,15 @@ class Package:
                             if name in refs and refs[name] != shape:
                                 raise ValueError('帧尺寸记录冲突')
                             refs[name] = shape
+                            bitmaps += 1
+                    if not bitmaps:
+                        self.sprite_counts['no_bitmap'] += 1
+                    elif bitmaps < len(v['frames']):
+                        self.sprite_counts['partial'] += 1
+                    else:
+                        self.sprite_counts['complete'] += 1
+                    # Use the validated manifest category, never a per-sprite override.
+                    v['game'] = m['game']
                     self.variants[v['id']] = v
             if not self.variants:
                 raise ValueError('素材包没有精灵条目')
@@ -185,24 +198,31 @@ class LibraryStore:
 
     def export_package(self, pid, out):
         p = self.packages[pid]
+        metadata = self.metadata(pid)
         out = Path(out)
         # Exclusive creation preserves existing exports and the managed source ZIP.
         with out.open('xb') as stream:
             try:
                 with zipfile.ZipFile(stream, 'w') as dest, p.lock:
                     for entry in p.zip.infolist():
-                        data = (json.dumps(self.metadata(pid), ensure_ascii=False).encode('utf-8')
-                                if entry.filename == 'manifest.json' else p.zip.read(entry.filename))
+                        # Reformatting an unedited manifest would change the package ID.
+                        if entry.filename == 'manifest.json' and metadata != p.metadata:
+                            data = json.dumps(metadata, ensure_ascii=False).encode('utf-8')
+                        else:
+                            data = p.zip.read(entry.filename)
                         dest.writestr(copy.copy(entry), data)
             except BaseException:
                 stream.close()
                 out.unlink(missing_ok=True)
                 raise
 
+    def package_info(self, pid):
+        p = self.packages[pid]
+        return self.metadata(pid) | {'id': pid, 'count': len(p.variants), 'sprite_counts': p.sprite_counts,
+                                     'chapters': sorted({ch for v in p.variants.values() for ch in v['chapters']})}
+
     def list(self):
-        return [self.metadata(pid) | {'id': pid,
-                'count': len(p.variants), 'chapters': sorted({ch for v in p.variants.values() for ch in v['chapters']})}
-                for pid, p in self.packages.items()]
+        return [self.package_info(pid) for pid in self.packages]
 
     def remove(self, pid):
         p = self.packages[pid]
@@ -228,7 +248,7 @@ class LibraryStore:
         if p is None:
             return []
         favorites = set(self.prefs.get('favorites', []))
-        return [{k: v.get(k) for k in ('name', 'chapters', 'width', 'height', 'speed', 'speed_type')} |
+        return [{k: v.get(k) for k in ('name', 'game', 'chapters', 'width', 'height', 'speed', 'speed_type')} |
                 {'id': pid + ':' + v['id'], 'count': len(v['frames']),
                  'favorite': pid + ':' + v['id'] in favorites,
                  'complete': bool(v['frames']) and all('image' in f for f in v['frames']),

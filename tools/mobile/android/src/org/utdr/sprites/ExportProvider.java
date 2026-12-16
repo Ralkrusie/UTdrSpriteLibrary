@@ -5,6 +5,8 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.OpenableColumns;
 import java.io.*;
 
@@ -20,7 +22,18 @@ public class ExportProvider extends ContentProvider {
  }
  public static String mime(String name){return name.endsWith(".png")?"image/png":name.endsWith(".gif")?"image/gif":"application/zip";}
  public String getType(Uri uri){return mime(uri.getLastPathSegment());}
- public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{if(!"r".equals(mode))throw new FileNotFoundException("Read only");return ParcelFileDescriptor.open(file(uri),ParcelFileDescriptor.MODE_READ_ONLY);}
+ public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
+  if(!"r".equals(mode))throw new FileNotFoundException("Read only");
+  File copy=file(uri);
+  ShareCache.acquire(copy);
+  try {
+   return ParcelFileDescriptor.open(copy,ParcelFileDescriptor.MODE_READ_ONLY,
+       new Handler(Looper.getMainLooper()),error->ShareCache.release(copy));
+  } catch(IOException error) {
+   ShareCache.release(copy);
+   throw new FileNotFoundException(error.getMessage());
+  }
+ }
  public Cursor query(Uri uri,String[] projection,String selection,String[] args,String order){
   try{File f=file(uri);String[] columns=projection==null?new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE}:projection;MatrixCursor c=new MatrixCursor(columns);Object[] row=new Object[columns.length];for(int i=0;i<columns.length;i++)row[i]=OpenableColumns.DISPLAY_NAME.equals(columns[i])?f.getName():OpenableColumns.SIZE.equals(columns[i])?f.length():null;c.addRow(row);return c;}catch(IOException e){return null;}
  }

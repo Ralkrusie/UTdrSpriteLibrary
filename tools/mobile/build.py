@@ -12,8 +12,8 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
-    names = ['index.html', 'app.js', 'style.css', 'encode.js', 'gif.js',
-             'archive.js', 'native.js', 'storage.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
+    names = ['index.html', 'app.js', 'browse.js', 'style.css', 'encode.js', 'gif.js',
+             'archive.js', 'native.js', 'storage.js', 'bundled.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
     for name in names:
         shutil.copy2(HERE / name, args.out / name)
     version = hashlib.sha256(b''.join((HERE / name).read_bytes() for name in names) + (HERE / 'sw.js').read_bytes()).hexdigest()[:16]

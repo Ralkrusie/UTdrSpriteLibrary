@@ -12,6 +12,8 @@ for(const platform of ['win32','darwin','linux']){
  assert.equal(picker('game',platform).properties.includes('treatPackageAsDirectory'),platform==='darwin');
  assert.equal(!!picker('umt',platform).filters,platform==='win32');
  assert.deepEqual(picker('package',platform).filters[0].extensions,['zip']);
+ assert.deepEqual(picker('win',platform).properties,['openFile']);
+ assert.deepEqual(picker('win',platform).filters[0].extensions,['win']);
  assert.equal(layout({platform,appDir,resourcesPath,appData,dataDir:root}).data,root);
  assert.throws(()=>layout({platform,appDir,resourcesPath,appData,dataDir:'relative'}),/absolute/);
 }

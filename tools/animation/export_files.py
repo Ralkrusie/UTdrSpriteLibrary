@@ -2,7 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
-from encoder import filename, settings
+from encoder import base_filename, filename, settings
 from library import sha
 
 
@@ -10,7 +10,7 @@ def named_entries(entries):
     names, used = {}, set()
     for package, variant in sorted(entries, key=lambda entry: entry[1]['id']):
         # Only our allocator may assign an export name; ignore any extra ZIP metadata.
-        base = filename({'name': variant['name'], 'chapters': variant['chapters']})
+        base = base_filename(variant)
         name, number = base, 1
         while name.casefold() in used:
             number += 1

@@ -3,6 +3,12 @@ from pathlib import Path
 from PIL import Image
 from encoder import encode,encode_png,settings
 class EncoderTest(unittest.TestCase):
+ def test_invalid_speed_only_matters_for_animation(self):
+  for fps in (None, '', float('inf'), float('nan'), 0, 121):
+   self.assertEqual(settings({}, {'format':'png', 'fps':fps})[1],3.75)
+   for fmt in ('apng','gif','mov'):
+    with self.assertRaises(ValueError):settings({}, {'format':fmt, 'fps':fps})
+  self.assertEqual(settings({}, {'format':'png', 'fps':8.5})[1],8.5)
  def test_formats_and_transparency(self):
   with tempfile.TemporaryDirectory(prefix='encoder-',dir=Path(__file__).resolve().parents[2]/'releases') as t:
    root=Path(t);(root/'images').mkdir();refs=[]
@@ -30,7 +36,7 @@ class EncoderTest(unittest.TestCase):
      with Image.open(target) as im:self.assertEqual(im.size,dimensions)
    with self.assertRaises(InterruptedError):encode(root,v,root/'cancel.png',{'format':'apng'},lambda:True)
    single=root/'single';single.mkdir()
-   result=encode_png(root,v,single,{'format':'png','scale':5,'frame_index':1})
+   result=encode_png(root,v,single,{'format':'png','scale':5,'frame_index':1,'fps':None})
    self.assertEqual(len(result['files']),1)
    with Image.open(single/result['files'][0]['file']) as im:
     self.assertEqual(im.size,(20,15));self.assertEqual(im.n_frames,1)

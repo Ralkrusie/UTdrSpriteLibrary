@@ -70,13 +70,34 @@
     </div>
     <div class="search-controls">
       <div class="controls search-query">
-        <input id="search" type="search" placeholder="搜索资源名，如 bibliox、seth_drawing" aria-label="搜索资源名">
+        <input id="search" type="search" placeholder="搜索资源名，空格分词，-词 排除" aria-label="搜索资源名">
         <select id="chapter" aria-label="章节"><option value="">全部章节</option></select>
       </div>
       <div class="controls search-filters">
         <label><input id="multi" type="checkbox" checked>仅多帧</label>
         <label><input id="favorites-only" type="checkbox">仅收藏</label>
         <label><input id="differences" type="checkbox">仅同名变体</label>
+        <div class="controls filter-tools">
+          <select id="sort" aria-label="排序">
+            <option value="catalog">原始顺序</option>
+            <option value="name">名称 A–Z</option><option value="name-desc">名称 Z–A</option>
+            <option value="area">面积从小到大</option><option value="area-desc">面积从大到小</option>
+            <option value="frames">帧数从少到多</option><option value="frames-desc">帧数从多到少</option>
+          </select>
+          <button id="more-filters" aria-expanded="false" aria-controls="range-filters">更多筛选</button>
+        </div>
+      </div>
+      <div id="range-filters" class="controls" hidden>
+        <div class="range-pair" role="group" aria-label="宽度范围"><span>宽度 px</span>
+          <input id="min-width" type="number" min="1" placeholder="最小" aria-label="最小宽度">–<input id="max-width" type="number" min="1" placeholder="最大" aria-label="最大宽度">
+        </div>
+        <div class="range-pair" role="group" aria-label="高度范围"><span>高度 px</span>
+          <input id="min-height" type="number" min="1" placeholder="最小" aria-label="最小高度">–<input id="max-height" type="number" min="1" placeholder="最大" aria-label="最大高度">
+        </div>
+        <div class="range-pair" role="group" aria-label="帧数范围"><span>帧数</span>
+          <input id="min-frames" type="number" min="0" placeholder="最少" aria-label="最少帧数">–<input id="max-frames" type="number" min="0" placeholder="最多" aria-label="最多帧数">
+        </div>
+        <button id="clear-ranges">清空范围</button>
       </div>
     </div>
     <div class="controls selection-actions">
@@ -94,14 +115,16 @@
       </nav>
     </div>
     <div id="grid"></div>
+    <div class="controls no-results" id="no-results" hidden>没有符合条件的精灵<button id="reset-filters">清除筛选</button></div>
   </section>
 </main>
 <dialog id="help" aria-labelledby="help-title">
   <div class="dialog-head"><h2 id="help-title">使用说明</h2><button id="close-help" class="quiet" autofocus>关闭</button></div>
   <dl class="help-functions">
-    <dt>素材包</dt><dd id="help-packages">在「管理素材包」中导入 ZIP、编辑包信息或导出素材包。Windows 支持从自己的游戏目录制作素材包，只读游戏数据。</dd>
-    <dt>素材浏览</dt><dd>按名称、章节或收藏筛选；点击图片查看详情。卡片左上角勾选，右上角星星收藏；按住 Shift 再勾选或收藏另一项，可操作两者之间的全部素材。卡片大小只影响浏览。</dd>
-    <dt>预览与单独导出</dt><dd>打开卡片后可播放、暂停、逐帧查看，调整速度、缩放与格式后单独导出；原始 PNG 导出保留原图。桌面版可把准备好的预览图拖到其他软件，接收效果取决于对方软件。</dd>
+    <dt>素材包</dt><dd id="help-packages">在「管理素材包」中导入 ZIP、编辑包信息或导出素材包。Windows 版还可以从游戏制作素材包。UT／DR 选择游戏目录，其它 GameMaker 项目直接选择兼容的 .win 文件。程序只读游戏数据。</dd>
+    <dt>搜索与筛选</dt><dd>用空格组合关键词，用减号排除。例如 <code>spr walk -left</code> 查找同时包含 spr 和 walk 且不含 left 的名称。「更多筛选」可限制原始宽高和帧数。上下限相同表示精确匹配，留空表示不限。面积按原始宽度乘高度计算。</dd>
+    <dt>勾选与收藏</dt><dd>卡片左上角勾选，右上角星星收藏。按住 Shift 再勾选或收藏另一项，可按当前顺序跨页操作。卡片大小只影响浏览。</dd>
+    <dt>预览与单独导出</dt><dd>点击图片查看详情。预览和导出使用同一缩放倍率。选择 1× 查看原始大小，超出预览区时可滚动查看。切换到「全部帧」可对照各帧，点击帧图回到对应帧并暂停。帧号从 0 开始。选择「PNG 当前帧」可单独导出该帧。原始 PNG 保留原图。桌面版可把准备好的预览图拖到其他软件。</dd>
     <dt>批量导出与预设</dt><dd>勾选素材后批量导出 PNG、GIF、APNG 或透明 MOV。缩放范围 0.25–20×，速度 0.1–120 FPS。可保存常用预设；取消「使用预设」后才能编辑。批量与详情参数分别自动记忆。</dd>
     <dt>结果导出路径</dt><dd>指定导出文件夹；手动导出位于 normal，拖拽结果位于 drag。删除素材包不会删除已有导出。命令行用法见程序 docs/CLI.md。</dd>
   </dl>
@@ -131,8 +154,16 @@
       <button id="export-one" class="primary">直接单独导出</button>
   </div>
   </div>
-  <div id="detail-info" class="detail-info"><p id="detail-size" aria-live="polite"></p></div>
-  <div class="stage"><canvas id="canvas"></canvas></div>
+  <div id="detail-info" class="detail-info">
+    <div class="view-switch" id="view-switch" role="group" aria-label="预览方式" hidden>
+      <button id="view-single" aria-pressed="true">单帧预览</button>
+      <button id="view-all" aria-pressed="false">全部帧</button>
+    </div>
+    <p id="detail-size" aria-live="polite"></p>
+    <label id="columns-label" hidden>每行 <input id="frame-columns" type="range" min="1" max="12" value="6"><output id="columns-value" for="frame-columns"></output> 帧</label>
+  </div>
+  <div class="stage" id="stage"><canvas id="canvas"></canvas><span id="frame-message" hidden></span></div>
+  <div id="frame-grid" role="group" aria-label="全部帧" hidden></div>
   <div class="controls frame-controls">
     <button id="play">暂停</button><button id="frame-prev">上一帧</button>
     <input id="scrub" type="range" min="0" value="0" aria-label="帧序">
@@ -150,14 +181,22 @@
   <div class="controls package-actions"><button id="rename-library" class="primary">保存信息</button><button id="save-library">导出素材包</button><button id="delete-library" class="quiet">删除素材包</button></div>
   <p id="manager-status" role="status"></p><p id="library-info"></p>
   <hr>
-  <div class="controls"><label>导入方式 <select id="import-mode"><option value="zip">现有 ZIP 素材包</option><option value="game">从游戏制作素材包</option><option value="legacy">迁移本地旧素材</option></select></label></div>
+  <div class="controls">
+    <label>导入方式 <select id="import-mode"><option value="zip">现有 ZIP 素材包</option><option value="game">从游戏制作素材包</option><option value="legacy">迁移本地旧素材</option></select></label>
+    <label id="import-game-label" hidden>游戏 <select id="import-game">
+      <option value="UT">UNDERTALE</option>
+      <option value="DR">DELTARUNE</option>
+      <option value="GM">其它（直接提供.win文件）</option>
+    </select></label>
+  </div>
   <div id="import-path-row" class="controls"><input id="import-path" placeholder="ZIP 文件路径" aria-label="导入路径"><button id="pick-import">选择…</button></div>
   <div id="import-metadata" hidden>
-    <div class="controls import-fields"><label>游戏 <select id="import-game"><option value="UT">UNDERTALE</option><option value="DR">DELTARUNE</option></select></label><input id="import-name" placeholder="素材包名称" aria-label="素材包名称"><input id="import-version" placeholder="版本（未知可留空）" aria-label="游戏版本"><input id="import-language" placeholder="语言／补丁说明" aria-label="语言和补丁"></div>
+    <div class="controls import-fields"><input id="import-name" placeholder="素材包名称" aria-label="素材包名称"><input id="import-version" placeholder="版本（未知可留空）" aria-label="游戏版本"><input id="import-language" placeholder="语言／补丁说明" aria-label="语言和补丁"></div>
     <div id="umt-row" class="controls"><input id="import-umt" placeholder="自带提取器或 UndertaleModCli.exe 路径" aria-label="提取器路径"><button id="pick-umt">选择 UTMT CLI…</button><button id="use-bundled-extractor">使用自带提取器</button></div>
   </div>
   <div class="controls"><button id="start-import" class="primary">导入</button><button id="cancel-import" hidden>取消导入</button><span id="import-status" role="status"></span></div>
 </dialog>
-<script src="app.js"></script><script src="library-ui.js"></script><script src="drag-ui.js"></script>
+<script src="app.js"></script><script src="browse.js"></script><script src="preview.js"></script>
+<script src="library-ui.js"></script><script src="drag-ui.js"></script>
 </body>
 </html>

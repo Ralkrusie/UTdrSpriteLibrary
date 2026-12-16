@@ -1,6 +1,8 @@
-"""Read-only UT/DR extraction using an explicitly supplied UTMT CLI."""
+"""Read-only extraction from UT/DR directories or a single GameMaker .win."""
 import argparse,hashlib,json,os,subprocess,time,re,sys
 from pathlib import Path
+DIRECTORY_GAMES = ('UT', 'DR')
+GAME_KINDS = (*DIRECTORY_GAMES, 'GM')
 SCRIPT=Path(__file__).resolve().parent/'export.csx'
 if not SCRIPT.exists():SCRIPT=Path(__file__).resolve().parents[1]/'export.csx'
 def sha(p):
@@ -9,12 +11,27 @@ def sha(p):
         for b in iter(lambda:f.read(4*1024*1024),b''):h.update(b)
     return h.hexdigest()
 def save(p,obj):p.write_text(json.dumps(obj,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+
+def win_file(path):
+    if path.suffix.lower() != '.win' or not path.is_file():
+        raise ValueError('请选择一个现有的 GameMaker .win 文件')
+    return path
+
+def check_destination(game, kind, destination):
+    # For direct file input the game directory is the file's parent.
+    root = win_file(game).parent if kind == 'GM' else game
+    if destination.is_relative_to(root):
+        raise ValueError('游戏目录与工具数据、提取目录必须分开')
+
 def discover(game, kind):
     game=Path(game).resolve()
+    if kind=='GM':
+        return [(None,win_file(game))]
     if kind=='UT':
         source=game/'data.win'
         if not source.is_file():raise ValueError('UT 目录中找不到 data.win')
         return [(None,source)]
+    if kind!='DR':raise ValueError('无效游戏类别')
     sources=[]
     for directory in game.iterdir():
         match=re.fullmatch(r'chapter([1-9][0-9]*)_windows',directory.name,re.IGNORECASE)
@@ -24,13 +41,21 @@ def discover(game, kind):
     if len({ch for ch,_ in sources})!=len(sources):raise ValueError('同一章节存在多个目录')
     return sources
 
+def package_metadata(kind, name, version, language, evidence):
+    sources = []
+    for path, digest in evidence['inputs'].items():
+        file = Path(path)
+        relative = file.name if kind == 'GM' else file.parent.name + '/' + file.name
+        sources.append({'file': relative, 'sha256': digest})
+    keys = ('umt_sha256', 'export_script_sha256', 'extractor_sha256', 'umt_library_sha256')
+    return {'game': kind, 'name': name, 'version': version, 'language': language,
+            'sources': sources, 'extractor': {k: evidence[k] for k in keys if k in evidence}}
+
 def extract(game, umt, out, kind, version='', progress=lambda message:None, cancel=lambda:False):
-    class Args:pass
-    a=Args();a.game=Path(game);a.umt=Path(umt);a.out=Path(out)
-    out=a.out.resolve();game=a.game.resolve();cli=a.umt.resolve()
-    if out==game or out.is_relative_to(game):raise ValueError('Output must be separate from game')
-    out.mkdir(parents=True,exist_ok=False);(out/'logs').mkdir(exist_ok=True)
+    out=Path(out).resolve();game=Path(game).resolve();cli=Path(umt).resolve()
+    check_destination(game,kind,out)
     sources=discover(game,kind);source=[p for _,p in sources]
+    out.mkdir(parents=True,exist_ok=False);(out/'logs').mkdir(exist_ok=True)
     fingerprints={str(p):sha(p) for p in source}
     dedicated=cli.name.lower() in ('spriteextractor.exe','spriteextractor')
     evidence={'schema':1,'game':kind,'game_version':version,'inputs':fingerprints,'umt_sha256':sha(cli),'export_script_sha256':sha(SCRIPT),'started':time.strftime('%Y-%m-%dT%H:%M:%S')}
@@ -43,8 +68,10 @@ def extract(game, umt, out, kind, version='', progress=lambda message:None, canc
         if any(old.get(k)!=evidence[k] for k in ('inputs','umt_sha256','export_script_sha256')):raise ValueError('Existing export has different inputs/tools; choose a new output directory')
     save(prior,evidence)
     for ch,package in sources:
-        if (out/f'chapters/ch{ch}.json').exists():continue
-        progress('正在提取 '+(f'第 {ch} 章' if ch else 'UNDERTALE'))
+        chapter_file = out / f'chapters/ch{ch}.json'
+        if chapter_file.exists():continue
+        label = f'第 {ch} 章' if ch else 'UNDERTALE' if kind=='UT' else package.name
+        progress('正在提取 '+label)
         if cancel():raise InterruptedError('已取消导入')
         env={**os.environ,'DR_LIBRARY_OUT':str(out),'DR_LIBRARY_CHAPTER':f'ch{ch}'}
         with (out/f'logs/ch{ch}.log').open('w',encoding='utf-8') as log:
@@ -54,7 +81,10 @@ def extract(game, umt, out, kind, version='', progress=lambda message:None, canc
                 while process.poll() is None:
                     if cancel():raise InterruptedError('已取消导入')
                     time.sleep(.1)
-                if process.returncode:raise RuntimeError('UTMT 提取失败：'+(out/f'logs/ch{ch}.log').read_text(encoding='utf-8',errors='replace')[-2000:])
+                if process.returncode or not chapter_file.is_file():
+                    if kind == 'GM':
+                        raise ValueError('无法提取 .win 文件，请检查文件是否完整，或尝试兼容该项目的 UTMT CLI。')
+                    raise RuntimeError('UTMT 提取失败：'+(out/f'logs/ch{ch}.log').read_text(encoding='utf-8',errors='replace')[-2000:])
             except BaseException:
                 process.kill();process.wait();raise
     groups={};totals=[];errors=[]
@@ -83,7 +113,13 @@ def extract(game, umt, out, kind, version='', progress=lambda message:None, canc
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--game',type=Path,required=True);p.add_argument('--utmt','--umt',dest='umt',metavar='PATH',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--kind',choices=['UT','DR'],required=True);p.add_argument('--version',default='');a=p.parse_args()
+    p = argparse.ArgumentParser()
+    p.add_argument('--game', type=Path, required=True, help='UT/DR directory or GM .win file')
+    p.add_argument('--utmt', '--umt', dest='umt', metavar='PATH', type=Path, required=True)
+    p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--kind', choices=GAME_KINDS, required=True)
+    p.add_argument('--version', default='')
+    a = p.parse_args()
     extract(a.game,a.umt,a.out,a.kind,a.version,progress=lambda message:print(message,flush=True))
 
 if __name__=='__main__':main()

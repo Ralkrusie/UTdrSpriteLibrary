@@ -24,7 +24,7 @@ export class SpriteArchive {
   }
   if(p!==bytes.length)throw Error('ZIP 目录长度无效');
   const archive=new SpriteArchive(file,entries,offset),meta=await archive.json('manifest.json'),catalog=await archive.json('catalog.json');
-  if(meta.format!=='UTdrSpriteLibrary'||meta.schema!==1||!['UT','DR'].includes(meta.game)||!['name','version','language'].every(k=>typeof meta[k]==='string'&&meta[k].length<=500)||!meta.name.trim()||!Array.isArray(meta.sources))throw Error('请选择桌面版导出的 v1 ZIP 素材包');
+  if(meta.format!=='UTdrSpriteLibrary'||meta.schema!==1||!['UT','DR','GM'].includes(meta.game)||!['name','version','language'].every(k=>typeof meta[k]==='string'&&meta[k].length<=500)||!meta.name.trim()||!Array.isArray(meta.sources))throw Error('请选择桌面版导出的 v1 ZIP 素材包');
   const all=[],ids=new Set();archive.refs=new Map();
   if(!Array.isArray(catalog.items))throw Error('素材目录无效');
   for(const group of catalog.items){if(group.kind!=='sprite')continue;if(!Array.isArray(group.variants))throw Error('素材变体无效');for(const v of group.variants){

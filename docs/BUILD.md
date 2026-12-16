@@ -41,6 +41,15 @@ CLI 集成检查（所有测试数据与导出写入 `releases/` 独立目录）
 .venv\Scripts\python tools/animation/test_cli.py --cli releases/backend-new/UTdrSpriteBackend/utdr.exe
 ```
 
+Windows 实窗测试需要 Node.js 能加载 Playwright，并使用仓库的 Python 环境或 `PYTHON` 指定的解释器生成原创测试素材。每次在 `releases/` 下创建独立测试目录。
+
+```powershell
+node tools/desktop/test_drag.cjs
+node tools/desktop/test_browse.cjs releases/windows-new
+node tools/desktop/test_preview.cjs releases/windows-new
+node tools/desktop/test_ui.cjs releases/windows-new
+```
+
 ## 本地候选包
 
 ```powershell
@@ -72,7 +81,7 @@ FFmpeg 和 Electron 下载均核对固定来源摘要。输出 macOS `.app` ZIP 
 
 macOS 数据位于 `~/Library/Application Support/UTdrSpriteLibrary`；Linux 位于 `${XDG_CONFIG_HOME:-~/.config}/UTdrSpriteLibrary`。可通过绝对路径环境变量 `UTDR_DATA_DIR` 指定独立数据目录，包括测试目录。Windows 默认仍使用程序目录下的 `data/`。
 
-仓库的 `macOS and Linux candidates` 工作流仅支持手动触发，分别准备 macOS arm64、macOS x64、Linux x64。它包含后端导出与桌面启动检查，通过后保存候选包为 Actions 附件，不创建 GitHub Release。实际外部软件接收拖拽、Linux 桌面会话差异和 macOS 下载后启动仍需实机确认。
+仓库的 `macOS and Linux candidates` 工作流仅支持手动触发，分别准备 macOS arm64、macOS x64、Linux x64。它包含后端导出、桌面启动、GM 素材包导入、搜索、全帧选帧与预览倍率检查，通过后保存候选包为 Actions 附件，不创建 GitHub Release。实际外部软件接收拖拽、Linux 桌面会话差异和 macOS 下载后启动仍需实机确认。
 
 
 ## 手机 PWA 试用版
@@ -90,12 +99,17 @@ Safari 分享菜单 → 添加到主屏幕；安卓浏览器菜单 → 安装应
 
 缩放 0.25–20×、速度 0.1–120 FPS；单批最多 50 个精灵、1600 万输出像素，单边不超过 8192，超限要求降低倍率或缩小批次。多文件导出合为 ZIP。首版无游戏提取、复杂包管理、桌面预设、MOV 或拖拽。iOS／Android 安装、存储回收及目标软件粘贴／分享体验尚未真机验证。
 
-开发验证：运行 `tools/mobile/test_fixture.py` 生成原创微型素材，再用已安装的 Playwright 执行 `node tools/mobile/test_pwa.cjs releases/mobile-pwa-new`。Windows 默认使用 Edge，其他环境可设置 `PWA_BROWSER` 为浏览器可执行路径。测试只使用独立浏览器上下文，产物写入 `releases/mobile-pwa-test`。
+运行以下命令生成原创测试素材并通过 Playwright 验证 PWA。Windows 默认使用 Edge，其他环境可设置 `PWA_BROWSER` 为浏览器可执行路径。测试使用独立浏览器上下文，截图与下载写入 `releases/mobile-pwa-check-*`。
+
+```powershell
+.venv\Scripts\python tools/mobile/test_fixture.py --out releases/mobile-fixture-new
+node tools/mobile/test_pwa.cjs releases/mobile-pwa-new releases/mobile-fixture-new
+```
 
 
 ## Android APK
 
-`tools/mobile/android` 使用安卓系统 WebView 加载 APK 内全部页面资源，无网络权限、无服务器和游戏提取依赖。Android 9 及以上，并需要支持 Deflate 解压的较新 Android System WebView。首次安装也可离线；ZIP 素材另行导入。原生文件选择、保存和分享已实现；图片复制已移除。此前版本已由用户试用；本次原生交互调整仍需真机确认。
+`tools/mobile/android` 使用安卓系统 WebView 加载 APK 内全部页面资源，无网络权限、无服务器和游戏提取依赖。Android 9 及以上，并需要支持 Deflate 解压的较新 Android System WebView。首次安装也可离线；ZIP 素材另行导入。原生文件选择、保存和分享已实现；图片复制已移除。本次安卓功能已通过用户验收。
 
 Windows 构建准备 JDK（本机用 25.0.3），将 Google 官方仓库 `https://dl.google.com/android/repository/` 中的 `platform-35_r02.zip` 和 `build-tools_r35_windows.zip` 放到 `vendor/android/`。脚本核对 SDK 清单中的固定 SHA-1，从当前源码生成 APK，不需要 Gradle、npm 或旧发布包。
 
@@ -103,6 +117,9 @@ Windows 构建准备 JDK（本机用 25.0.3），将 Google 官方仓库 `https:
 .venv\Scripts\python tools/mobile/android/build.py --jdk D:/Development/Java/jdk-25.0.3 --out releases/android-new
 ```
 
-仅将输出中的 `UTdrSpriteLibrary-0.3.0-android.apk` 发给测试者，其余目录是本地构建依赖。安装时允许当前文件管理器／聊天软件安装此来源的应用。素材、收藏、设置保存在应用私有空间，卸载或清除数据会删除；保存到系统文件的位置由用户选择。分享副本保留在应用私有 exports 目录，避免临时 URI 失效。
+仅将输出中的 `UTdrSpriteLibrary-0.4.0-android.apk` 发给测试者，其余目录是本地构建依赖。安装时允许当前文件管理器／聊天软件安装此来源的应用。素材、收藏、设置保存在应用私有空间，卸载或清除数据会删除；保存到系统文件的位置由用户选择。应用私有 exports 目录内的分享副本超过 7 天未使用、且没有读取者时可自动清理。仅处理带分享标记的副本，保留旧版未标记的文件和用户另存的文件。
 
 公开 APK 延续此前安装包的签名，以支持覆盖升级。维护者须备份 `vendor/android/offline-test.jks`，并持续使用同一密钥；密钥不进入源码或发布附件。构建只生成本地产物。
+
+
+安卓内置素材包版本：在 APK 构建命令中重复添加 `--bundle 路径/素材包.zip`。输出 `android-full.apk`；首次启动校验并导入内置包，保留已有同内容包与个人设置。内置素材仅进入该本地 APK，不写入源码。

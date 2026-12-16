@@ -11,6 +11,7 @@ function layout({platform=process.platform,appDir,resourcesPath,appData,dataDir}
 function picker(kind,platform=process.platform){
  if(kind==='output')return {properties:['openDirectory','createDirectory']};
  if(kind==='game')return {properties:['openDirectory',...(platform==='darwin'?['treatPackageAsDirectory']:[])]};
+ if(kind==='win')return {properties:['openFile'],filters:[{name:'GameMaker 数据文件',extensions:['win']}]};
  if(kind==='package')return {properties:['openFile'],filters:[{name:'ZIP 素材包',extensions:['zip']}]};
  return {properties:['openFile'],...(platform==='win32'?{filters:[{name:'UTMT CLI',extensions:['exe']}]}:{})};
 }

@@ -1,9 +1,10 @@
 // Run on the target desktop (under Xvfb on Linux), against a native candidate.
 const {_electron}=require('playwright');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {createFixture,importFixture}=require('./test_browse.cjs');
 (async()=>{
  const root=path.resolve(process.argv[2]);
- const work=fs.mkdtempSync(path.resolve('releases/native-ui-'));
+ const {work,fixtures}=createFixture('native-ui-');
  const data=path.join(work,'用户 data');
  const executablePath=process.platform==='darwin'?path.join(root,'UTdrSpriteLibrary.app/Contents/MacOS/Electron'):path.join(root,'SpriteLibrary');
  const env={...process.env,UTDR_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
@@ -24,6 +25,19 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    await page.setViewportSize({width,height:900});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
+  await page.setViewportSize({width:1250,height:900});
+  const {info}=await importFixture(page,fixtures,'preview');
+  assert(info.includes('完整可用 3 · 部分缺帧 1 · 无位图 1'));
+  await page.locator('#search').fill('spr bounce -long');
+  assert.equal(await page.locator('.resource-name').innerText(),'spr_bounce');
+  await page.locator('.card .open').click();
+  await page.locator('#view-all').click();
+  await page.locator('.frame-tile').nth(7).click();
+  await page.locator('#detail-scale').selectOption('2');
+  await page.locator('#canvas').waitFor({state:'visible'});
+  assert.equal(await page.locator('#scrub').inputValue(),'7');
+  assert.deepEqual(await page.locator('#canvas').evaluate(c=>[c.clientWidth,c.clientHeight]),[128,84]);
+  await page.locator('#close').click();
   // Obtain the backend PID from its process tree, without requiring renderer IPC.
   const {execFileSync}=require('node:child_process');
   const lines=execFileSync('ps',['-axo','pid=,ppid=,args='],{encoding:'utf8'}).trim().split('\n');
@@ -37,5 +51,5 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  }
  for(const pid of backendPid)assert.throws(()=>process.kill(pid,0));
  assert(!fs.existsSync(path.join(root,'data')));
- console.log('PASS native startup, ZIP-only import, UI layout, user directory and backend exit');
+ console.log('PASS native startup, GM ZIP, search, frame grid, preview scale, UI layout, user directory and backend exit');
 })().catch(e=>{console.error(e);process.exitCode=1});

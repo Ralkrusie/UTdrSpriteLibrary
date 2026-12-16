@@ -16,12 +16,14 @@ function log(message){fs.appendFileSync(path.join(session,'desktop.log'),new Dat
 function trusted(event){if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||new URL(event.senderFrame.url).origin!==base)throw Error('Invalid caller')}
 async function api(route,data){const response=await fetch(base+route,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});const value=await response.json();if(!response.ok)throw Error(value.error||response.statusText);return value}
 async function prepare(request){
- const {id,format,scale,fps,frame,output}=request||{};
+ const {id,format,scale,frame,output}=request||{};
+ const fps=format==='png'||format==='png-all'?3.75:request?.fps;
  if(typeof id!=='string'||!['png','png-all','gif','apng','mov'].includes(format)||!Number.isFinite(scale)||scale<.25||scale>20||!Number.isFinite(fps)||fps<.1||fps>120||typeof output!=='string')throw Error('参数无效');
  if(format==='png'&&(!Number.isInteger(frame)||frame<0))throw Error('帧序无效');
  const options={format:format==='png-all'?'png':format,scale,fps,...(format==='png'?{frame_index:frame}:{})};
  const key=JSON.stringify([id,options,output]);
- if(cache.has(key)){const previous=ready.get(cache.get(key));if(previous&&previous.files.every(file=>fs.existsSync(file)))return {token:cache.get(key),name:path.basename(previous.files[0]),count:previous.files.length}}
+ const cached=cache.get(key),previous=ready.get(cached);
+ if(previous&&previous.preview.every(file=>fs.existsSync(file)))return {token:cached,name:path.basename(previous.preview[0]),count:previous.preview.length};
  clearTemporary();
  const variant=await api('/api/variant/'+encodeURIComponent(id));
  const job=await api('/api/export',{ids:[id],options,output_dir:temporary,remember_output:false});
@@ -41,41 +43,75 @@ async function prepare(request){
  const response=await fetch(base+'/'+thumbnail);if(!response.ok)throw Error('无效预览路径');
  const icon=nativeImage.createFromBuffer(Buffer.from(await response.arrayBuffer())).resize({width:64,quality:'good'});
  const destination=await api('/api/validate-output',{output_dir:output});
- const token=crypto.randomUUID();ready.set(token,{files,icon,output:destination.output_dir,saved:false,manifest,category:result.category});cache.set(key,token);
+ // Keep the preview independent of any saved copy the user may edit or move.
+ const token=crypto.randomUUID();ready.set(token,{preview:files,icon,output:destination.output_dir,manifest,category:result.category});cache.set(key,token);
  return {token,name:path.basename(files[0]),count:files.length};
 }
 ipcMain.handle('sprite:prepare',(event,request)=>{trusted(event);const task=queue.then(()=>prepare(request));queue=task.catch(()=>{});return task});
+function fileDigest(file,buffer){
+ const hash=crypto.createHash('sha256'),fd=fs.openSync(file,'r');
+ try{
+  let count;
+  while((count=fs.readSync(fd,buffer,0,buffer.length,null))>0)hash.update(buffer.subarray(0,count));
+  return hash.digest('hex');
+ }finally{fs.closeSync(fd)}
+}
+function reusableFiles(folder,item){
+ try{
+  const prior=JSON.parse(fs.readFileSync(path.join(folder,'manifest.json'),'utf8'));
+  if(prior.signature!==item.manifest.signature||prior.cancelled||prior.errors?.length)return null;
+  const hashes=prior.file_hashes||{};
+  if(Object.keys(hashes).length!==item.preview.length)return null;
+  // Check against the current encoder output, preserving the preview's frame order.
+  const files=[],buffer=Buffer.allocUnsafe(256*1024);
+  for(const source of item.preview){
+   const name=path.basename(source),file=path.join(folder,name),digest=item.manifest.file_hashes[name];
+   if(hashes[name]!==digest||fileDigest(file,buffer)!==digest)return null;
+   files.push(file);
+  }
+  return files;
+ }catch{return null}
+}
 function persist(item){
- if(item.saved)return;
  const destination=path.resolve(item.output),library=path.resolve(dataRoot,'packages');
  if(!path.isAbsolute(item.output)||destination===library||destination.startsWith(library+path.sep))throw Error('无效保存路径');
  const category=path.join(destination,item.category,'drag');fs.mkdirSync(category,{recursive:true});
  // A repeated drag reuses an intact identical export instead of creating another copy.
  if(item.manifest.signature&&item.manifest.file_hashes){
+  const last=item.savedFiles&&path.dirname(item.savedFiles[0]);
+  if(last){
+   const files=reusableFiles(last,item);
+   if(files)return files;
+  }
   for(const entry of fs.readdirSync(category,{withFileTypes:true})){
    if(!entry.isDirectory())continue;
    const prior=path.join(category,entry.name);
-   try{
-    const manifest=JSON.parse(fs.readFileSync(path.join(prior,'manifest.json'),'utf8'));
-    const hashes=manifest.file_hashes||{};
-    if(manifest.signature!==item.manifest.signature||!Object.keys(hashes).length||manifest.cancelled||manifest.errors?.length)continue;
-    // Content may match an older build whose export filenames used a different convention.
-    if(JSON.stringify(Object.keys(hashes).sort())!==JSON.stringify(Object.keys(item.manifest.file_hashes).sort()))continue;
-    if(!Object.entries(hashes).every(([name,digest])=>path.basename(name)===name&&crypto.createHash('sha256').update(fs.readFileSync(path.join(prior,name))).digest('hex')===digest))continue;
-    item.files=Object.keys(hashes).map(name=>path.join(prior,name));item.saved=true;return;
-   }catch{}
+   if(prior===last)continue;
+   const files=reusableFiles(prior,item);
+   if(files)return files;
   }
  }
+ if(!item.preview.every(file=>fs.existsSync(file)))throw Error('预览文件已失效，请重新准备');
  const folder=fs.mkdtempSync(path.join(category,'drag-'));
- const files=item.files.map(file=>{const target=path.join(folder,path.basename(file));fs.copyFileSync(file,target);return target});
+ const files=item.preview.map(file=>{const target=path.join(folder,path.basename(file));fs.copyFileSync(file,target);return target});
  fs.writeFileSync(path.join(folder,'manifest.json'),JSON.stringify(item.manifest));
- item.files=files;item.saved=true;
+ return files;
 }
-ipcMain.on('sprite:drag',(event,token)=>{try{trusted(event);const item=ready.get(token);if(!item||!item.files.every(file=>fs.existsSync(file)))return;persist(item);event.sender.startDrag({file:item.files[0],files:item.files,icon:item.icon});event.sender.send('sprite:saved',token)}catch(e){log('drag error '+e.message);event.sender.send('sprite:drag-error',e.message)}});
-ipcMain.handle('sprite:reveal',(event,token)=>{trusted(event);const item=ready.get(token);if(item?.saved)shell.showItemInFolder(item.files[0])});
+ipcMain.on('sprite:drag',(event,token)=>{
+ try{
+  trusted(event);
+  const item=ready.get(token);
+  if(!item)return;
+  const files=persist(item);
+  item.savedFiles=files;
+  event.sender.startDrag({file:files[0],files,icon:item.icon});
+  event.sender.send('sprite:saved',token);
+ }catch(e){log('drag error '+e.message);event.sender.send('sprite:drag-error',e.message)}
+});
+ipcMain.handle('sprite:reveal',(event,token)=>{trusted(event);const files=ready.get(token)?.savedFiles;if(files)shell.showItemInFolder(files[0])});
 const helpLinks=new Set(['https://github.com/Ralkrusie/UTdrSpriteLibrary/releases','https://wwaya.lanzouv.com/b01euw4aoh','https://space.bilibili.com/571877935','https://afdian.com/a/ralkrusie']);
 ipcMain.handle('sprite:open-external',(event,url)=>{trusted(event);if(!helpLinks.has(url))throw Error('无效外部链接');return shell.openExternal(url)});
-ipcMain.handle('sprite:pick',async(event,kind)=>{trusted(event);if(!['output','package','game','umt'].includes(kind))throw Error('无效选择类型');const result=await dialog.showOpenDialog(win,picker(kind));return result.canceled?'':result.filePaths[0]});
+ipcMain.handle('sprite:pick',async(event,kind)=>{trusted(event);if(!['output','package','game','win','umt'].includes(kind))throw Error('无效选择类型');const result=await dialog.showOpenDialog(win,picker(kind));return result.canceled?'':result.filePaths[0]});
 ipcMain.handle('sprite:export-package',async(event,id)=>{
  trusted(event);
  if(typeof id!=='string')throw Error('无效素材包');

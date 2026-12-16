@@ -15,9 +15,15 @@ An unofficial local tool for browsing, organizing and exporting UNDERTALE and DE
 | Linux x64 | 解压 tar.gz，运行 `SpriteLibrary`。支持导入 ZIP 素材包和桌面导出功能。 |
 | Android 9+ | 安装 APK，导入 ZIP 素材包；支持浏览、收藏、预览、PNG／GIF／APNG 保存和分享。需较新的 Android System WebView。 |
 
-macOS／Linux 已通过原生构建和自动检查，尚未人工实机验证；macOS 尚未公证。安卓版此前已由用户试用，本次更新的浏览器跳转等原生交互仍待真机确认。
+Windows 和安卓已通过用户验收。macOS／Linux 采用原生构建和自动检查，尚未人工实机验证，macOS 尚未公证。
 
-桌面导出支持 PNG、GIF、APNG、透明 MOV；Windows 只读游戏数据。素材包独立导入，游戏素材版权归原权利人。
+Windows 在「管理素材包」中选择「从游戏制作素材包」。UT／DR 选择游戏目录，其它 GameMaker 项目选择「其它（直接提供.win文件）」，直接打开单个 `.win` 文件。程序只读游戏数据，支持范围取决于提取器。
+
+桌面导出支持 PNG、GIF、APNG、透明 MOV。素材包独立导入，游戏素材版权归原权利人。
+
+在多帧详情中选择「全部帧」，点任一帧就会暂停在该帧。桌面版可以调整每行的帧数，单帧和动画预览按导出倍率显示，选择 1× 查看原始大小。手机版预览自动适应屏幕。
+
+搜索框中输入 `spr walk -left` 可查找名称同时含 `spr` 和 `walk`、不含 `left` 的精灵。「更多筛选」可限定原始宽高和帧数，排序可选名称、面积或帧数。
 
 Windows 数据位于程序旁的 `data`，macOS／Linux 位于系统用户数据目录。升级 Windows 时保留原 `data`；安卓覆盖安装保留应用数据，卸载或清除数据会移除本机素材与设置。请保留原始素材包 ZIP。
 

@@ -1,4 +1,4 @@
-"""Command-line entry point for read-only UT/DR extraction."""
+"""Command-line entry point for read-only GameMaker sprite extraction."""
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent/"animation"))

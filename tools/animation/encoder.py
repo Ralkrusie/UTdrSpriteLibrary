@@ -8,11 +8,18 @@ from library import open_image
 def settings(v, options):
     scale=float(options.get('scale',5));custom=options.get('fps',3.75)
     if not math.isfinite(scale) or not .25<=scale<=20:raise ValueError('Scale must be 0.25–20')
-    fps=float(custom);fallback=False
-    if not math.isfinite(fps) or not .1<=fps<=120:raise ValueError('FPS must be 0.1–120')
     fmt=options.get('format','apng')
     if fmt not in ('gif','apng','png','mov'):raise ValueError('Unknown format')
-    return scale,fps,fmt,fallback
+    # PNG has no timing. Keep valid preview speeds in preferences, ignore a stale invalid value.
+    try:
+        fps = float(custom)
+    except (TypeError, ValueError, OverflowError):
+        fps = math.nan
+    if not math.isfinite(fps) or not .1 <= fps <= 120:
+        if fmt != 'png':
+            raise ValueError('FPS must be 0.1–120')
+        fps = 3.75
+    return scale, fps, fmt, False
 
 def encode_png(root,v,folder,options,cancel=lambda:False):
     scale,_,_,_=settings(v,options)
@@ -68,10 +75,15 @@ def encode(root,v,out,options,cancel=lambda:False):
     finally:
         for f in frames:f.close()
 
+def base_filename(v):
+    name=re.sub(r'[^\w.-]','_',v['name'])[:120]
+    source='Ch'+'-'.join(map(str,v['chapters'])) if v['chapters'] else v.get('game','UT')
+    return name+'_'+source
+
+
 def filename(v):
     if 'export_name' in v:return re.sub(r'[^\w.-]', '_', str(v['export_name']))[:150].strip('.') or 'sprite'
-    name=re.sub(r'[^\w.-]','_',v['name'])[:120]
-    return name+('_Ch'+'-'.join(map(str,v['chapters'])) if v['chapters'] else '_UT')
+    return base_filename(v)
 
 
 def export_filename(v, options):

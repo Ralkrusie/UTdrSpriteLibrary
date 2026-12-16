@@ -27,6 +27,28 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   assert.equal(await page.locator('#start-import').isEnabled(),true);
   await page.locator('#import-mode').selectOption('game');
   assert.equal(await page.locator('#start-import').textContent(),'制作素材包');
+  const game=page.locator('#import-game'),input=page.locator('#import-path');
+  await game.selectOption({label:'其它（直接提供.win文件）'});
+  assert.match(await input.getAttribute('placeholder'),/\.win/);
+  await app.evaluate(({dialog})=>{
+   dialog.showOpenDialog=async(_,options)=>{
+    const win=options.properties.includes('openFile')&&options.filters[0].extensions[0]==='win';
+    return {canceled:false,filePaths:[win?'sample.win':options.properties.includes('openDirectory')?'directory':'unexpected']};
+   };
+  });
+  await page.locator('#pick-import').click();
+  await page.waitForFunction(()=>document.querySelector('#import-path').value==='sample.win');
+  for(const kind of ['UT','DR']){
+   await game.selectOption(kind);
+   await input.fill('');
+   await page.locator('#pick-import').click();
+   await page.waitForFunction(()=>document.querySelector('#import-path').value==='directory');
+  }
+  await game.selectOption('GM');
+  assert.equal(await input.inputValue(),'');
+  await page.locator('#import-mode').selectOption('zip');
+  assert(await game.isHidden());
+  assert.match(await input.getAttribute('placeholder'),/ZIP/);
   await page.locator('#close-library').click();
   // Optional original title reference stays local and is never included in the public package.
   if(process.argv[3]){

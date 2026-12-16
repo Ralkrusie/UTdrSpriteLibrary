@@ -39,6 +39,8 @@ def main():
 
     schema = call('schema')
     assert 'export' in schema['commands'] and schema['limits']['scale'] == [.25, 20]
+    create_args = schema['commands']['packages']['commands']['create']['arguments']
+    assert 'GM' in next(a['choices'] for a in create_args if a['name'] == 'kind')
     assert call('paths')['data'] == str(data)
     assert not data.exists(), 'Discovery should not create data'
     assert call('version')['cli_schema'] == 1
@@ -70,14 +72,32 @@ def main():
     before = sha(package)
     imported = call('packages', 'import', str(package))
     pid = imported['package']['id']
-    assert not imported['duplicate'] and call('packages', 'import', str(package))['duplicate']
+    counts = {'complete': 3, 'partial': 0, 'no_bitmap': 0}
+    assert not imported['duplicate'] and imported['package']['sprite_counts'] == counts
+    duplicate = call('packages', 'import', str(package))
+    assert duplicate['duplicate'] and duplicate['package']['sprite_counts'] == counts
+    assert call('packages', 'list')['packages'][0]['sprite_counts'] == counts
     scope = ['--package', pid]
     keys = [pid + ':' + v['id'] for v in variants]
-    assert call('packages', 'info', *scope)['count'] == 3
+    info = call('packages', 'info', *scope)
+    assert info['count'] == 3 and info['sprite_counts'] == counts
+    # An incomplete package can be kept, but users need to know no sprite has all its frames.
+    missing = work / 'missing.zip'
+    with zipfile.ZipFile(package) as src, zipfile.ZipFile(missing, 'x') as dest:
+        dest.writestr('manifest.json', src.read('manifest.json'))
+        incomplete = [variants[0] | {'frames': [frames[0], {'missing': True}]}, variants[1] | {'frames': []}]
+        dest.writestr('catalog.json', json.dumps({'schema': 1, 'items': [{'kind': 'sprite', 'variants': incomplete}]}))
+        dest.writestr(frames[0]['image'], src.read(frames[0]['image']))
+    result = subprocess.run(command + ['packages', 'import', str(missing), '--data', str(separate)],
+                            capture_output=True, text=True, encoding='utf-8', env=env, check=True, timeout=90)
+    assert '没有完整可用的精灵' in result.stdout and '部分缺帧 1' in result.stdout and '无位图 1' in result.stdout
+    assert call('packages', 'list', '--data', str(separate))['packages'][0]['sprite_counts'] == {
+        'complete': 0, 'partial': 1, 'no_bitmap': 1}
     assert call('sprites', 'list', *scope, '--limit', '1')['next_offset'] == 1
     assert call('sprites', 'list', *scope, '--offset', '3')['items'] == []
     assert call('sprites', 'list', *scope, '--query', 'HERO')['total'] == 1
     assert call('sprites', 'list', *scope, '--chapter', '2', '--multi-frame')['total'] == 2
+    check_filters(call, work, schema)
     assert call('sprites', 'info', *scope, '--id', variants[0]['id'])['frames'][0]['image'] == 'images/0.png'
     call('sprites', 'info', *scope, '--id', 'missing', code=3)
     call('sprites', 'list', *scope, '--limit', '0', code=2)
@@ -103,6 +123,7 @@ def main():
     for scale in ('0', '20.1', 'nan', 'inf'):
         call(*base, '--scale', scale, code=2)
     call(*base, '--fps', '0', code=2)
+    call(*base, '--format', 'png', '--fps', 'nan', '--dry-run', '--output', str(output))
     call(*base, '--frame', '0', code=2)
     call(*base, '--format', 'png', '--frame', '3', code=2)
     call(*base, '--original', '--scale', '2', code=2)
@@ -156,6 +177,14 @@ def main():
     game = work / 'game'
     call('packages', 'create', '--game', str(game), '--kind', 'DR', '--name', 'test', '--data', str(game / 'tool-data'), code=2)
     assert not game.exists()
+    game.mkdir()
+    win = game / 'custom.win'
+    win.write_bytes(b'fixture')
+    call('packages', 'create', '--game', str(win), '--kind', 'GM', '--name', 'test', '--data', str(game / 'tool-data'), code=2)
+    assert not (game / 'tool-data').exists()
+    for invalid in (game, game / 'missing.win', package):
+        error = call('packages', 'create', '--kind', 'GM', '--game', str(invalid), '--name', 'test', code=2)
+        assert '.win' in error['message']
     call('presets', 'remove', '--id', preset['id'], code=4)
     call('presets', 'remove', '--id', preset['id'], '--yes')
     call('packages', 'remove', *scope, code=4)
@@ -171,6 +200,54 @@ def main():
         check_failure_and_cancel(work, package)
         check_game_creation(work, source)
     print('CLI integration passed: ' + str(work))
+
+
+def check_filters(call, work, schema):
+    """Verify stable ordering and selection using ties, numeric names and a zero-frame sprite."""
+    source = work / 'search'
+    (source / 'images').mkdir(parents=True)
+    variants = []
+    for name, w, h, count in [('spr_run10', 6, 10, 3), ('SPR_RUN2', 10, 6, 0),
+                              ('spr_run02', 9, 10, 1), ('spr_run1-extra', 7, 8, 3)]:
+        image = f'images/{name}.png'
+        with Image.new('RGBA', (w, h)) as im:
+            im.save(source / image)
+        variants.append(dict(id=hashlib.sha256(name.encode()).hexdigest(), name=name, width=w, height=h,
+                             chapters=[1], frames=[dict(image=image, width=w, height=h)] * count))
+    catalog = {'schema': 1, 'items': [{'kind': 'sprite', 'variants': variants}]}
+    (source / 'catalog.json').write_text(json.dumps(catalog), encoding='utf-8')
+    package = make_package(source, work / 'search.zip', dict(game='DR', name='Search', version='', language='', sources=[]))
+    data = ['--data', str(work / 'search-data')]
+    pid = call('packages', 'import', str(package), *data)['package']['id']
+    scope = [*data, '--package', pid]
+    keys = [pid + ':' + v['id'] for v in variants]
+
+    def indices(*args):
+        result = call('sprites', 'list', *scope, *args)
+        return [keys.index(v['id']) for v in result['items']]
+
+    orders = {'catalog': [0, 1, 2, 3], 'name': [3, 1, 2, 0], 'name-desc': [0, 1, 2, 3],
+              'area': [3, 0, 1, 2], 'area-desc': [2, 0, 1, 3], 'frames': [1, 2, 0, 3], 'frames-desc': [0, 3, 2, 1]}
+    params = {a['name']: a for a in schema['commands']['sprites']['commands']['list']['arguments']}
+    assert schema['limits']['filter_minimums'] == {'width': 1, 'height': 1, 'frames': 0}
+    assert params['sort']['default'] == 'catalog' and set(params['sort']['choices']) == orders.keys()
+    for order, expected in orders.items():
+        assert indices('--sort', order) == expected
+    assert indices('--query', ' RuN\t 1  -EXTra ') == [0]
+    assert indices('--query', '-extra') == [0, 1, 2]
+    assert indices('--query', '-') == [3]
+    assert indices('--min-width', '7', '--max-width', '9', '--min-height', '8', '--max-height', '10') == [2, 3]
+    assert indices('--min-frames', '0', '--max-frames', '0') == [1]
+    assert indices('--min-frames', '1', '--sort', 'area', '--offset', '1', '--limit', '1') == [0]
+    added = call('favorites', 'add', *scope, '--all', '--min-frames', '1', '--sort', 'name')
+    assert added['ids'] == [keys[3], keys[2], keys[0]]
+    plan = call('export', *scope, '--all', '--favorites', '--multi-frame', '--sort', 'area', '--dry-run')
+    assert plan['ids'] == [keys[3], keys[0]]
+    for invalid in [('--min-width', '0'), ('--max-height', '1.5'), ('--max-frames', '-1'),
+                    ('--min-frames', '2', '--max-frames', '1'), ('--sort', 'unknown')]:
+        call('sprites', 'list', *scope, *invalid, code=2)
+    call('favorites', 'remove', *scope, '--id', keys[0], '--min-frames', '0', code=2)
+    call('export', *scope, '--ids-file', '-', '--sort', 'catalog', code=2, stdin=json.dumps([keys[0]]))
 
 
 def check_failure_and_cancel(work, package):
@@ -224,22 +301,36 @@ def check_game_creation(work, source):
     import cli
     game = work / 'fake-game'
     game.mkdir()
-    game_file = game / 'data.win'
-    game_file.write_bytes(b'unchanged input')
     tool = work / 'fake-extractor.exe'
     tool.write_bytes(b'not executed')
 
     def extracted(game_path, extractor, out, kind, version, progress):
-        assert game_path == game and extractor == tool and kind == 'UT' and version == 'test'
+        assert game_path == selected and extractor == tool and kind == expected and version == 'test'
         shutil.copytree(source, out)
+        catalog = json.loads((out / 'catalog.json').read_text(encoding='utf-8'))
+        for variant in catalog['items'][0]['variants']:
+            variant.update(chapters=[], game='ignored')
+        (out / 'catalog.json').write_text(json.dumps(catalog), encoding='utf-8')
         return {'inputs': {str(game_file): sha(game_file)}, 'umt_sha256': sha(tool)}
 
-    with patch.object(cli.sys, 'platform', 'win32'), patch.object(cli, 'extract', side_effect=extracted), redirect_stdout(StringIO()) as stdout:
-        code = cli.main(['--data', str(work / 'game-data'), 'packages', 'create', '--game', str(game),
-                         '--kind', 'UT', '--name', '合成游戏', '--version', 'test', '--extractor', str(tool), '--json'])
-    assert code == 0
-    assert json.loads(stdout.getvalue())['data']['package']['sources'][0]['sha256'] == sha(game_file)
-    assert game_file.read_bytes() == b'unchanged input'
+    for expected, filename in [('UT', 'data.win'), ('GM', '项目 1.WIN')]:
+        game_file = game / filename
+        game_file.write_bytes(b'unchanged input')
+        selected = game if expected == 'UT' else game_file
+        base = ['--data', str(work / 'game-data'), '--json']
+        with patch.object(cli.sys, 'platform', 'win32'), patch.object(cli, 'extract', side_effect=extracted), redirect_stdout(StringIO()) as stdout:
+            code = cli.main(base + ['packages', 'create', '--game', str(selected), '--kind', expected,
+                                    '--name', '合成游戏', '--version', 'test', '--extractor', str(tool)])
+        assert code == 0, stdout.getvalue()
+        package = json.loads(stdout.getvalue())['data']['package']
+        assert package['game'] == expected
+        assert package['sprite_counts'] == {'complete': 3, 'partial': 0, 'no_bitmap': 0}
+        source_name = 'fake-game/data.win' if expected == 'UT' else filename
+        assert package['sources'] == [{'file': source_name, 'sha256': sha(game_file)}]
+        assert game_file.read_bytes() == b'unchanged input'
+        with redirect_stdout(StringIO()) as stdout:
+            assert cli.main(base + ['export', '--package', package['id'], '--all', '--original']) == 0
+        assert all('_' + expected + '_original' in Path(f).name for f in json.loads(stdout.getvalue())['data']['files'])
     assert not list((work / 'game-data/cache').iterdir())
 
 

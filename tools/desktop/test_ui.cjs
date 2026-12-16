@@ -1,15 +1,19 @@
 const { _electron: electron }=require('playwright');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {createFixture,importFixture}=require('./test_browse.cjs');
 (async()=>{
  const root=path.resolve(process.argv[2]);
- const work=fs.mkdtempSync(path.resolve('releases/ui-refinement-'));
- const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
+ const {work,fixtures,env}=createFixture('ui-refinement-');
  const app=await electron.launch({executablePath:path.join(root,'SpriteLibrary.exe'),env});
  try{
   const page=await app.firstWindow();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.waitForFunction(()=>document.querySelector('#library-summary')?.textContent==='导入素材包以开始');
+  await importFixture(page,fixtures,'mixed');
   await page.waitForFunction(()=>document.querySelectorAll('.card').length>0);
   assert.equal(await page.title(),'UTdrSpriteLibrary');
-  assert.equal(await page.locator('h1').innerText(),'UTdrSpriteLibrary');
+  const title=page.locator('h1 img.game-title');
+  assert.equal(await title.getAttribute('alt'),'UTdrSpriteLibrary');
+  assert(await title.evaluate(async image=>{await image.decode();return image.naturalWidth>0&&image.naturalHeight>0}));
   assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'UTdrSpriteLibrary');
   assert.equal(await page.locator('.preset-settings').getAttribute('open'),null);
   assert.equal(await page.locator('.browser-panel #select-page').count(),1);
@@ -40,8 +44,14 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   const names=await page.locator('.resource-name').allTextContents();
   await page.locator('.card').nth(2).locator('.favorite').click({position:{x:5,y:15}});
   await page.waitForFunction(()=>document.querySelectorAll('.card .favorite')[2].getAttribute('aria-pressed')==='true');
-  const cardColors=await page.locator('.card').evaluateAll(cards=>cards.slice(0,3).map(c=>getComputedStyle(c).backgroundColor));
-  assert.notEqual(cardColors[0],cardColors[2]);
+  await page.mouse.move(1,1);
+  const cardColors=await page.locator('.card').evaluateAll(cards=>cards.slice(0,3).map(c=>({
+   background:getComputedStyle(c).backgroundColor,border:getComputedStyle(c).borderTopColor,
+   star:getComputedStyle(c.querySelector('.favorite')).color
+  })));
+  assert.equal(cardColors[0].background,cardColors[2].background);
+  assert.notEqual(cardColors[0].border,cardColors[2].border);
+  assert.equal(cardColors[2].border,cardColors[2].star);
   assert.deepEqual(await page.locator('.resource-name').allTextContents(),names);
   await page.locator('.card').nth(5).locator('.favorite').click({modifiers:['Shift']});
   await page.waitForFunction(()=>[...document.querySelectorAll('.card .favorite')].slice(2,6).every(b=>b.getAttribute('aria-pressed')==='true'));
@@ -75,9 +85,9 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   await page.locator('#export-selected').click();
   await page.waitForFunction(()=>document.getElementById('job-status').textContent==='已导出 1 项');
   const outputFiles=fs.readdirSync(output,{recursive:true}).filter(name=>name.endsWith('.png'));assert(outputFiles.some(name=>name.includes('_3.75fps_5x.png')));
-  let duplicatePrompt='';page.once('dialog',async dialog=>{duplicatePrompt=dialog.message();await dialog.dismiss()});
+  const duplicatePrompt=page.waitForEvent('dialog').then(async dialog=>{await dialog.dismiss();return dialog.message()});
   await page.locator('#export-selected').click();
-  await page.waitForTimeout(400);assert(duplicatePrompt.includes('完全相同'));
+  assert((await duplicatePrompt).includes('完全相同'));
   const gap=await page.evaluate(()=>document.getElementById('open-result').getBoundingClientRect().left-document.getElementById('job-status').getBoundingClientRect().right);assert(gap>=12);
   await page.screenshot({path:path.join(work,'browser.png')});
   // Card sizing changes only the grid, and its preference survives reloading.
@@ -118,6 +128,8 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   await page.locator('#detail-scale').selectOption('custom');
   await page.locator('#detail-custom-scale').fill('.25');
   await page.waitForFunction(()=>document.querySelector('.drag-controls').textContent.includes('· 0.25×'));
+  const previewSize=()=>page.locator('#canvas').evaluate(canvas=>[canvas.clientWidth,canvas.clientHeight]);
+  assert.deepEqual(await previewSize(),[2,2]);
   assert(await page.locator('#export-one').isEnabled());
   for(const value of ['', '.24', '20.01']){
    await page.locator('#detail-custom-scale').fill(value);
@@ -128,7 +140,8 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   assert(await page.locator('#export-one').isEnabled());
   await page.locator('#detail-custom-scale').fill('2.5');
   await page.locator('#detail-format').selectOption('png');
-  const dimensions=await page.locator('#canvas').evaluate(canvas=>({width:parseInt(canvas.style.width),height:parseInt(canvas.style.height)}));
+  await page.waitForFunction(()=>document.querySelector('.drag-controls').textContent.includes('PNG · 2.5×'));
+  assert.deepEqual(await previewSize(),[25,20]);
   const detailResponse=page.waitForResponse(r=>r.url().endsWith('/api/export')&&r.request().method()==='POST');
   await page.locator('#export-one').click();
   const detailJob=await (await detailResponse).json();assert(detailJob.id);
@@ -136,7 +149,8 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   await page.waitForFunction(()=>!document.getElementById('export-one').disabled);
   const png=fs.readdirSync(output,{recursive:true}).find(name=>name.includes('_2.5x_')&&name.endsWith('.png'));
   assert(png);const pngBytes=fs.readFileSync(path.join(output,png));
-  assert.equal(pngBytes.readUInt32BE(16),dimensions.width);assert.equal(pngBytes.readUInt32BE(20),dimensions.height);
+  // The preview of the 10 × 8 sprite should match its exported PNG.
+  assert.equal(pngBytes.readUInt32BE(16),25);assert.equal(pngBytes.readUInt32BE(20),20);
   await page.screenshot({path:path.join(work,'detail.png')});
   await page.locator('#close').click();
   await page.locator('#manage-library').click();
@@ -187,12 +201,14 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   assert.equal(await page.locator('#custom-scale').inputValue(),'2.5');
   assert(await page.locator('#use-preset').isChecked());assert(await page.locator('#delete-preset').isDisabled());
   await page.screenshot({path:path.join(work,'preset-locked.png')});
+  await page.waitForFunction(async()=>(await fetch('/api/settings').then(r=>r.json())).view_options.batch?.scale===2.5);
   await page.reload();await page.waitForFunction(()=>document.querySelectorAll('.card').length>0&&document.getElementById('batch-preset').options.length===2);
   assert.equal(await page.locator('#card-size').inputValue(),'360');
-  assert.equal(await page.locator('#scale').inputValue(),'5');
+  assert.equal(await page.locator('#scale').inputValue(),'custom');
+  assert.equal(await page.locator('#custom-scale').inputValue(),'2.5');
   assert.equal(await page.locator('#use-preset').isChecked(),false);
   assert.deepEqual(await page.locator('#batch-preset option').allTextContents(),['菜单样式检查','另一个预设']);
-  await page.locator('#preset-summary').click();
+  if(!await page.locator('#delete-preset').isVisible())await page.locator('#preset-summary').click();
   await page.locator('#delete-preset').click();
   await page.waitForFunction(()=>document.getElementById('batch-preset').options.length===1);
   await page.locator('#delete-preset').click();
@@ -226,11 +242,11 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   }
   await page.setViewportSize({width:1250,height:900});
   await setCardSize(230);
-  await page.locator('#search').fill('spr_ralsei');
+  await page.locator('#search').fill('spr_probe');
   await page.evaluate(()=>window.scrollTo(0,0));
   await page.screenshot({path:path.join(work,'menu-browser.png')});
   assert.deepEqual(errors,[]);
-  console.log('PASS UI: persistent card size, selection toolbar, favorite tint/order, custom scale validation/export/drag, read-only preset switching/persistence, responsive layouts, page and Shift ranges, duplicate confirmation, package operations');
+  console.log('PASS UI: persistent card size, selection toolbar, favorite border/order, custom scale validation/export/drag, read-only preset switching/persistence, responsive layouts, page and Shift ranges, duplicate confirmation, package operations');
   console.log('Screenshots:',work);
  }finally{await app.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

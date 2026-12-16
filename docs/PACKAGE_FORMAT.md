@@ -1,4 +1,4 @@
-# UT／DR 素材包格式 v1
+# UTdrSpriteLibrary 素材包格式 v1
 
 Windows 版按需读取 ZIP，不解压整库。包中只有 `manifest.json`、`catalog.json` 和 `images/**/*.png`；目录条目不需要写入 ZIP。
 
@@ -16,11 +16,13 @@ Windows 版按需读取 ZIP，不解压整库。包中只有 `manifest.json`、`
 }
 ```
 
-版本及语言／补丁说明由用户填写，空字符串代表未标注。`extractor` 可记录 UTMT 与提取脚本摘要。来源只记录文件名及所属目录名，不把本机绝对路径写入可另存的素材包。
+版本及语言／补丁说明由用户填写，空字符串代表未标注。`extractor` 可记录 UTMT 与提取脚本摘要。`game` 可为 `UT`、`DR` 或 `GM`。UT／DR 的来源记录所属目录名和文件名，直接选择其它 GameMaker 项目的单个 `.win` 文件时使用 `GM`，来源只记录文件名和摘要。旧版应用只识别 UT／DR 包。
 
-`catalog.json` 保留现有提取器的 schema 1 结构：`items` 按 kind/name 分组，各组有 `variants`。精灵变体具有 `id`、`name`、`chapters`、`width`、`height`、`speed`、`speed_type` 和 `frames`。UT 的章节列表为空，DR 为实际输入章节。帧中的 `image` 指向包内 PNG，`width`/`height` 为原始尺寸；缺失纹理仍记录 missing/error，不伪造图像。
+`catalog.json` 保留现有提取器的 schema 1 结构：`items` 按 kind/name 分组，各组有 `variants`。精灵变体具有 `id`、`name`、`chapters`、`width`、`height`、`speed`、`speed_type` 和 `frames`。UT 和 GM 的章节列表为空，DR 为实际输入章节。帧中的 `image` 指向包内 PNG，`width`/`height` 为原始尺寸；缺失纹理仍记录 missing/error，不伪造图像。
 
 变体 ID 为资源元数据与解码像素信息的 SHA-256。同一 DR 包内相同变体合并章节，不同变体保留。包 ID 是按 ZIP 成员名排序，对每项「成员名＋零字节＋成员内容 SHA-256」计算 SHA-256，忽略 ZIP 压缩参数、成员顺序和时间戳。运行时条目键为 `包ID:变体ID`。包内游戏、版本、来源或图像改变会改变包 ID；本地编辑名称、版本和语言说明只写个人设置，不改变身份或收藏；导出 ZIP 时将有效信息写入新包 manifest，重导入这个新包时会按新内容生成独立包 ID。
+
+没有改动包信息时，导出 ZIP 保留原 `manifest.json` 的字节，避免仅因 JSON 排版变化而生成新的包 ID。桌面接口与命令行返回的 `sprite_counts` 按精灵变体统计，不写入 ZIP。至少一帧且每帧均有位图计入 `complete`，仅部分帧有位图计入 `partial`，零帧或全部帧均无位图计入 `no_bitmap`。非精灵资源不计入这三项。
 
 导入先复制到管理目录中的临时文件，检查格式、路径、重复成员、CRC、索引引用及 PNG 尺寸，再原子改名为 `包ID.zip`。路径穿越、加密条目、不支持的格式或缺少索引引用的 PNG 会拒绝入库。验证可取消。限制为 250,000 个成员、8 GiB 总解压大小、64 MiB 目录 JSON、其余单成员 16 MiB。
 
