@@ -14,6 +14,12 @@ function setScale(value,detail=false){const prefix=detail?'detail-':'',menu=$(pr
 // Match the encoder's integer pixel dimensions, including nearest-even rounding.
 function scaledPixels(pixels,scale){const n=pixels*scale,whole=Math.floor(n);return Math.max(1,n-whole===.5?whole+whole%2:Math.round(n))}
 function validFps(value){return Number.isFinite(value)&&value>=.1&&value<=120}
+function setFps(value,detail=false){
+ const menu=$(detail?'detail-speed':'speed-mode');
+ menu.value=String(value);
+ if(menu.selectedIndex===-1)menu.value='custom';
+ $(detail?'detail-fps':'fps').value=value;
+}
 function options(){
   const format=$('format').value;
   const fps=$('speed-mode').value==='custom'?$('fps').valueAsNumber:+$('speed-mode').value;
@@ -115,7 +121,7 @@ function batchChanged(){
  render();
 }
 function loadPreset(p){
- $('format').value=p.format;setScale(p.scale);$('speed-mode').value=['7.5','3.75'].includes(String(p.fps))?String(p.fps):'custom';$('fps').value=p.fps;$('preset-name').value=p.name;batchChanged();
+ $('format').value=p.format;setScale(p.scale);setFps(p.fps);$('preset-name').value=p.name;batchChanged();
 }
 function useSelectedPreset(){const p=chosenPreset();$('use-preset').checked=!!p;if(p)loadPreset(p);$('preset-status').textContent='';syncPreset()}
 $('batch-preset').onchange=useSelectedPreset;
@@ -152,8 +158,7 @@ function restoreViews(views){
  for(const key of ['batch','detail']){
   const v=views[key];if(!v||viewEdited[key])continue;const detail=key==='detail';
   $(detail?'detail-format':'format').value=v.format;setScale(v.scale,detail);
-  $(detail?'detail-fps':'fps').value=v.fps;
-  $(detail?'detail-speed':'speed-mode').value=['3.75','7.5'].includes(String(v.fps))?String(v.fps):'custom';
+  setFps(v.fps,detail);
   if(detail){$('detail-custom-label').hidden=$('detail-speed').value!=='custom';updateDetailOptions()}else batchChanged();
  }
 }

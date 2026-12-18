@@ -38,7 +38,7 @@
     <div class="action-toolbar">
     <div class="controls parameter-fields batch-parameters">
       <label>格式 <select id="format"><option value="apng">APNG 动图</option><option value="gif">GIF 动图</option><option value="mov">MOV 无损（透明）</option><option value="png">PNG 全部帧</option></select></label>
-      <label id="batch-speed-label">速度 <select id="speed-mode"><option value="7.5">7.5 FPS</option><option value="3.75" selected>3.75 FPS</option><option value="custom">自定 FPS</option></select></label>
+      <label id="batch-speed-label">速度 <select id="speed-mode"><option value="30">30 FPS</option><option value="7.5">7.5 FPS</option><option value="3.75" selected>3.75 FPS</option><option value="custom">自定 FPS</option></select></label>
       <label id="custom-label" hidden>FPS <input id="fps" type="number" value="3.75" min="0.1" max="120" step="any"></label>
       <label>缩放 <select id="scale"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="5" selected>5×</option><option value="6">6×</option><option value="7">7×</option><option value="8">8×</option><option value="9">9×</option><option value="10">10×</option><option value="15">15×</option><option value="20">20×</option><option value="custom">自定义缩放</option></select></label>
       <label id="custom-scale-label" hidden>倍率（0.25–20×）<input id="custom-scale" type="number" min="0.25" max="20" step="any" value="5" required></label>
@@ -156,7 +156,7 @@
   <p id="detail-output-status" role="status"></p>
   <div class="action-toolbar detail-toolbar">
   <div class="controls parameter-fields detail-parameters">
-    <label>速度 <select id="detail-speed"><option value="7.5">7.5 FPS</option><option value="3.75" selected>3.75 FPS</option><option value="custom">自定 FPS</option></select></label>
+    <label>速度 <select id="detail-speed"><option value="30">30 FPS</option><option value="7.5">7.5 FPS</option><option value="3.75" selected>3.75 FPS</option><option value="custom">自定 FPS</option></select></label>
     <label id="detail-custom-label" hidden>预览 FPS <input id="detail-fps" type="number" min="0.1" max="120" step="any"></label>
     <label>缩放 <select id="detail-scale"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="5" selected>5×</option><option value="6">6×</option><option value="7">7×</option><option value="8">8×</option><option value="9">9×</option><option value="10">10×</option><option value="15">15×</option><option value="20">20×</option><option value="custom">自定义缩放</option></select></label>
     <label id="detail-custom-scale-label" hidden>倍率（0.25–20×）<input id="detail-custom-scale" type="number" min="0.25" max="20" step="any" value="5" required></label>
