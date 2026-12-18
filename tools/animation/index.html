@@ -21,9 +21,9 @@
         <div class="output-heading panel-heading">
           <h2 id="output-title">结果导出路径</h2>
           <div class="controls button-group">
-          <button id="pick-output">选择目录…</button>
-          <button id="cancel-pick" hidden>取消选择窗口</button>
-          <button id="open-output">打开目录</button>
+            <button id="manage-output" aria-haspopup="dialog">常用目录</button>
+            <button id="pick-output">选择目录…</button>
+            <button id="open-output">打开目录</button>
           </div>
         </div>
         <input id="output-dir" type="text" aria-label="结果导出路径" placeholder="完整文件夹路径">
@@ -126,7 +126,7 @@
     <dt>勾选与收藏</dt><dd>卡片左上角勾选，右上角星星收藏。按住 Shift 再勾选或收藏另一项，可按当前顺序跨页操作。卡片大小只影响浏览。</dd>
     <dt>预览与单独导出</dt><dd>点击图片查看详情。预览和导出使用同一缩放倍率。选择 1× 查看原始大小，超出预览区时可滚动查看。切换到「全部帧」可对照各帧，点击帧图回到对应帧并暂停。帧号从 0 开始。选择「PNG 当前帧」可单独导出该帧。原始 PNG 保留原图。桌面版可把准备好的预览图拖到其他软件。</dd>
     <dt>批量导出与预设</dt><dd>勾选素材后批量导出 PNG、GIF、APNG 或透明 MOV。缩放范围 0.25–20×，速度 0.1–120 FPS。可保存常用预设；取消「使用预设」后才能编辑。批量与详情参数分别自动记忆。</dd>
-    <dt>结果导出路径</dt><dd>指定导出文件夹；手动导出位于 normal，拖拽结果位于 drag。删除素材包不会删除已有导出。命令行用法见程序 docs/CLI.md。</dd>
+    <dt>结果导出路径</dt><dd>在「常用目录」里保存并命名文件夹，之后可在主页或素材详情中切换。手动导出和拖拽共用当前目录，分别存入 normal 和 drag。移除常用目录或删除素材包都不会删除已有导出。命令行用法见程序 docs/CLI.md。</dd>
   </dl>
   <div class="help-links">
     <a href="https://github.com/Ralkrusie/UTdrSpriteLibrary/releases" target="_blank" rel="noopener noreferrer">官方下载链接 ↗</a>
@@ -136,11 +136,24 @@
   </div>
   <p id="help-status" role="status"></p>
 </dialog>
+<dialog id="output-manager" aria-labelledby="output-manager-title">
+  <div class="dialog-head"><h2 id="output-manager-title">常用导出目录</h2><button id="close-output" class="quiet">关闭</button></div>
+  <div class="location-heading"><strong>当前目录</strong><button id="pick-location">选择目录…</button></div>
+  <p id="location-path"></p>
+  <form id="location-form">
+    <input id="location-name" aria-label="目录名称" placeholder="目录名称（可选）" maxlength="80" autofocus>
+    <button id="save-location">保存当前目录</button>
+  </form>
+  <p id="location-status" role="status"></p>
+  <div id="location-list"></div>
+</dialog>
 <dialog id="detail" aria-labelledby="name">
   <div class="dialog-head">
     <div class="detail-title"><h2 id="name"></h2><button id="detail-favorite" class="favorite" aria-label="收藏"></button></div>
+    <label id="detail-output-label" hidden>导出到 <select id="detail-output"></select></label>
     <button id="close" class="quiet">关闭</button>
   </div>
+  <p id="detail-output-status" role="status"></p>
   <div class="action-toolbar detail-toolbar">
   <div class="controls parameter-fields detail-parameters">
     <label>速度 <select id="detail-speed"><option value="7.5">7.5 FPS</option><option value="3.75" selected>3.75 FPS</option><option value="custom">自定 FPS</option></select></label>
@@ -196,7 +209,7 @@
   </div>
   <div class="controls"><button id="start-import" class="primary">导入</button><button id="cancel-import" hidden>取消导入</button><span id="import-status" role="status"></span></div>
 </dialog>
-<script src="app.js"></script><script src="browse.js"></script><script src="preview.js"></script>
+<script src="app.js"></script><script src="output.js"></script><script src="browse.js"></script><script src="preview.js"></script>
 <script src="library-ui.js"></script><script src="drag-ui.js"></script>
 </body>
 </html>

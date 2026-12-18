@@ -83,7 +83,7 @@ def main():
     key = vendor / 'offline-test.jks'
     if not key.exists():
         run(java / 'keytool.exe', '-genkeypair', '-keystore', key, '-storepass', 'android', '-keypass', 'android', '-alias', 'offline-test', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000', '-dname', 'CN=UTdrSpriteLibrary Local Test')
-    apk = out / ('UTdrSpriteLibrary-0.4.0-android-full.apk' if bundles else 'UTdrSpriteLibrary-0.4.0-android.apk')
+    apk = out / ('UTdrSpriteLibrary-0.4.1-android-full.apk' if bundles else 'UTdrSpriteLibrary-0.4.1-android.apk')
     signer = tools / 'lib/apksigner.jar'
     run(java / 'java.exe', '-jar', signer, 'sign', '--ks', key, '--ks-pass', 'pass:android', '--ks-key-alias', 'offline-test', '--out', apk, out / 'aligned.apk')
     run(java / 'java.exe', '-jar', signer, 'verify', '--verbose', apk)

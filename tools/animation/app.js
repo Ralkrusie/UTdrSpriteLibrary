@@ -34,7 +34,8 @@ async function startExport(route,body){
  updateDetailOptions();
  try{
   $('error').textContent='';
-  const result=await confirmedExport(route,{...body,output_dir:$('output-dir').value});
+  const output_dir=await outputPaths.destination();
+  const result=await confirmedExport(route,{...body,output_dir,remember_output:false});
   if(!result)return;
   jobId=result.id;
   $('job').hidden=$('cancel').hidden=$('progress').hidden=false;
@@ -68,17 +69,14 @@ $('cancel').onclick=()=>jobId&&api('/api/cancel',{id:jobId}).catch(e=>$('error')
 $('open-folder').onclick=()=>active&&startExport('/api/open-folder',{id:active.id});
 
 
-$('output-dir').onchange=async()=>{try{const r=await api('/api/settings',{output_dir:$('output-dir').value});$('output-dir').value=r.output_dir;$('output-status').textContent=''}catch(e){$('output-status').textContent=e.message}};
-$('pick-output').onclick=async()=>{if(window.spriteDesktop){try{const path=await window.spriteDesktop.pick('output');if(path){const r=await api('/api/settings',{output_dir:path});$('output-dir').value=r.output_dir}}catch(e){$('output-status').textContent=e.message}return}const button=$('pick-output');button.disabled=true;$('cancel-pick').hidden=false;$('output-status').textContent='选择窗口未出现时可直接填路径。';try{const r=await api('/api/pick-output',{});$('output-dir').value=r.output_dir;$('output-status').textContent=''}catch(e){$('output-status').textContent=e.message}finally{button.disabled=false;$('cancel-pick').hidden=true}};
-$('open-output').onclick=async()=>{try{const r=await api('/api/settings',{output_dir:$('output-dir').value});$('output-dir').value=r.output_dir;await api('/api/open-export',{})}catch(e){$('output-status').textContent=e.message}};
-let outputEdited=false,cardSizeEdited=false;$('output-dir').addEventListener('input',()=>outputEdited=true);
+let cardSizeEdited=false;
 function applyCardSize(value){const width=Number.isFinite(value)?Math.max(180,Math.min(360,Math.round(value/10)*10)):230;const panel=document.querySelector('.browser-panel');panel.style.setProperty('--card-width',width+'px');panel.style.setProperty('--preview-height',Math.round(140*width/230)+'px');$('card-size').value=width;$('card-size-value').textContent=width+' px'}
 $('card-size').oninput=()=>{cardSizeEdited=true;applyCardSize(+$('card-size').value)};
 $('card-size').onchange=()=>api('/api/settings',{card_width:+$('card-size').value}).catch(e=>$('error').textContent=e.message);
 window.addEventListener('DOMContentLoaded',async()=>{
   try{
     const r=await api('/api/settings');
-    if(!outputEdited)$('output-dir').value=r.output_dir;
+    outputPaths.initialize(r);
     if(!cardSizeEdited)applyCardSize(r.card_width);
     restoreViews(r.view_options||{});
     savedPresets=r.presets||[];
@@ -86,8 +84,6 @@ window.addEventListener('DOMContentLoaded',async()=>{
   }catch(e){$('error').textContent=e.message}
 });
 
-
-$('cancel-pick').onclick=()=>api('/api/cancel-pick',{}).catch(e=>$('output-status').textContent=e.message);
 
 async function openResult(){if(lastJob)try{await api('/api/open-export',{id:lastJob})}catch(e){$('error').textContent=e.message;$('detail-status').textContent=e.message}}
 $('open-result').onclick=openResult;$('detail-result').onclick=openResult;

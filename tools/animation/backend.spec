@@ -4,7 +4,7 @@ import sys
 
 ui = Path(SPECPATH)
 root = ui.parents[1]
-datas = [(str(ui / name), '.') for name in ('index.html', 'app.js', 'browse.js', 'preview.js', 'style.css', 'library-ui.js')]
+datas = [(str(ui / name), '.') for name in ('index.html', 'app.js', 'output.js', 'browse.js', 'preview.js', 'style.css', 'library-ui.js')]
 datas += [(str(root / 'assets/ui' / name), 'ui-assets') for name in ('spr_dodgeheart_0.png', 'fnt-main-title.svg')]
 datas += [(str(root / 'tools/desktop/drag-ui.js'), '.'), (str(root / 'tools/export.csx'), '.')]
 a = Analysis([str(ui / 'backend_entry.py')], pathex=[str(ui)], datas=datas,

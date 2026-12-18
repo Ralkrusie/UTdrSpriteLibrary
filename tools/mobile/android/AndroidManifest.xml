@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.utdr.sprites" android:versionCode="8" android:versionName="0.4.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.utdr.sprites" android:versionCode="9" android:versionName="0.4.1">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
  <application android:label="UTdrSpriteLibrary" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false" android:extractNativeLibs="false">
   <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">

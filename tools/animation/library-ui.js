@@ -144,5 +144,4 @@ async function pollImport(){
   managerDetails();
  }
 }
-if(!window.spriteDesktop){$('pick-output').hidden=true;$('cancel-pick').hidden=true}
 refreshLibraries().catch(e=>$('error').textContent=e.message);

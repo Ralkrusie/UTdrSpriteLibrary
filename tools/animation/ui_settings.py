@@ -5,6 +5,7 @@ from encoder import settings
 def read_settings(prefs):
     return {
         'output_dir': prefs.output_dir,
+        'output_locations': prefs.output_locations,
         'presets': prefs.get('presets', []),
         'card_width': prefs.get('card_width', 230),
         'view_options': prefs.get('view_options', {}),
@@ -42,8 +43,10 @@ def update_settings(prefs, body):
         for preset in changes['presets']:
             if not isinstance(preset.get('id'), str) or not str(preset.get('name', '')).strip():
                 raise ValueError('预设名称无效')
+    if 'output_location' in body:
+        changes['output_locations'] = prefs.edit_location(body['output_location'])
     if 'output_dir' in body:
-        prefs.set_output(body['output_dir'])
+        prefs.set_output(body['output_dir'], saved=body.get('use_saved_output') is True)
     for key, value in changes.items():
         prefs.set(key, value)
     return read_settings(prefs)

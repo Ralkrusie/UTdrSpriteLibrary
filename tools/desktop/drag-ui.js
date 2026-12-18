@@ -5,11 +5,11 @@ if(window.spriteDesktop){
  const bar=el('div',undefined,'controls drag-controls');bar.append(notice,retry,reveal);$('detail-info').append(bar);
  const canvas=$('canvas');let lastKey='',token=null,revision=0,timer=0;
  function current(){
-  if(!$('detail').open||$('stage').hidden||!detailEligible())return null;
+  if(!$('detail').open||$('stage').hidden||!detailEligible()||!outputPaths.path)return null;
   const format=$('detail-format').value;
   if(format==='png'&&playing)return null;
   return {id:active.id,format,scale:scaleValue(true),fps:format.startsWith('png')?3.75:detailFps(),
-    frame:format==='png'?frame:0,output:$('output-dir').value};
+    frame:format==='png'?frame:0,output:outputPaths.path};
  }
  function refresh(){
   const request=current(),key=JSON.stringify(request);if(key===lastKey)return;lastKey=key;const rev=++revision;clearTimeout(timer);token=null;canvas.draggable=false;canvas.style.cursor='default';reveal.hidden=true;
@@ -22,5 +22,6 @@ if(window.spriteDesktop){
  canvas.addEventListener('dragstart',event=>{event.preventDefault();if(token&&$('detail').open&&JSON.stringify(current())===lastKey)window.spriteDesktop.drag(token)});
  window.spriteDesktop.onSaved(saved=>{if(saved===token)reveal.hidden=false});
  window.spriteDesktop.onError(message=>{notice.textContent='拖出失败：'+message});
+ window.addEventListener('outputchange',refresh);
  setInterval(refresh,250);
 }

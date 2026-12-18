@@ -20,6 +20,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   }));
   assert.deepEqual(state.libraries.packages,[]);assert.deepEqual(state.libraries.errors,[]);
   assert.deepEqual(state.settings.presets,[]);assert.equal(state.heart,200);
+  assert.deepEqual(state.settings.output_locations,[]);
   assert(!state.title.includes('<image'));assert(!state.title.includes('base64'));
   assert(state.libraries.umt.endsWith('SpriteExtractor.exe'));assert(fs.existsSync(state.libraries.umt));
   assert.equal(await page.locator('#library').isDisabled(),true);

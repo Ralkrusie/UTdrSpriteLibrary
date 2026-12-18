@@ -17,7 +17,7 @@ def main():
     if sys.platform!='darwin':p.error('必须在 macOS 上构建，不能从 Windows 交叉打包。')
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
     command=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onedir','--console','--name','DeltaruneSpriteLibrary','--distpath',str(out),'--workpath',str(out/'_build'),'--specpath',str(out/'_build')]
-    for name in ('index.html','app.js','browse.js','preview.js','library-ui.js','style.css'):command+=['--add-data',str(UI/name)+':.']
+    for name in ('index.html','app.js','output.js','browse.js','preview.js','library-ui.js','style.css'):command+=['--add-data',str(UI/name)+':.']
     command+=['--add-data',str(ROOT/'tools/desktop/drag-ui.js')+':.']
     subprocess.run(command+[str(UI/'server.py')],check=True)
     package=out/'DeltaruneSpriteLibrary';library=package/'library';library.mkdir()

@@ -205,7 +205,7 @@ def main():
                 if path == '/ui-heart.png':
                     file = UI / 'ui-assets/spr_dodgeheart_0.png' if FROZEN else ROOT / 'assets/ui/spr_dodgeheart_0.png'
                     return self.bytes(file.read_bytes(), 'image/png')
-                if path in ('/', '/app.js', '/browse.js', '/preview.js', '/style.css', '/drag-ui.js', '/library-ui.js'):
+                if path in ('/', '/app.js', '/output.js', '/browse.js', '/preview.js', '/style.css', '/drag-ui.js', '/library-ui.js'):
                     file = UI / ('index.html' if path == '/' else path[1:])
                     if not file.exists() and path == '/drag-ui.js':
                         file = UI.parent / 'desktop' / 'drag-ui.js'
@@ -277,7 +277,7 @@ def main():
                     job = jobs.get(body.get('id'))
                     if body.get('id') and not job:
                         raise ValueError('找不到此导出记录')
-                    folder = Path(job['folder'] if job else prefs.output_dir)
+                    folder = Path(job['folder'] if job else prefs.set_output(body.get('output_dir', prefs.output_dir), remember=False))
                     folder.mkdir(parents=True, exist_ok=True)
                     open_folder(folder)
                     return self.reply({'folder': str(folder)})

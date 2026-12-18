@@ -18,6 +18,52 @@ from library import Package, make_package, sha
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def check_output_locations(work, api):
+    def settings(**body):
+        return api('/api/settings', body or None)
+
+    def edit(action, folder, **args):
+        return settings(output_location=dict(args, action=action, path=str(folder)))['output_locations']
+
+    start = settings()
+    assert start['output_locations'] == []
+    a, b = work / '素材 A', work / '剪辑 B'
+    assert settings(output_dir=str(a))['output_locations'] == []
+    first = {'name': a.name, 'path': str(a)}
+    second = {'name': '视频剪辑', 'path': str(b)}
+    assert edit('save', a) == [first]
+    assert edit('save', b, name='  视频剪辑  ') == [first, second]
+    first['name'] = '镜头'
+    alias = str(a).lower() if os.name == 'nt' else str(a / '..' / a.name)
+    assert edit('save', alias, name='镜头') == [first, second]
+    assert settings()['output_dir'] == str(a)
+    assert settings(output_dir=str(b), use_saved_output=True)['output_dir'] == str(b)
+    a.rename(work / '已移动')
+    for invalid in [
+        {'output_dir': str(a), 'use_saved_output': True},
+        {'output_dir': str(work), 'use_saved_output': True},
+        {'output_location': {'action': 'save', 'path': 'relative'}},
+        {'output_location': {'action': 'save', 'path': str(work / 'data' / 'personal')}},
+        {'output_location': {'action': 'save', 'path': str(b), 'name': '名' * 81}},
+        {'output_location': {'action': 'remove', 'path': None}},
+        {'output_location': {'action': 'delete', 'path': str(b)}},
+    ]:
+        try:
+            settings(**invalid)
+            raise AssertionError('Invalid output location accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code == 400
+    assert not a.exists() and settings()['output_dir'] == str(b)
+    assert settings()['output_locations'] == [first, second]
+    assert edit('remove', a) == [second] and not a.exists()
+    (b / 'existing.txt').write_bytes(b'keep')
+    assert edit('remove', b) == [] and (b / 'existing.txt').read_bytes() == b'keep'
+    assert settings()['output_dir'] == str(b)
+    assert edit('save', b, name=second['name']) == [second]
+    settings(output_dir=start['output_dir'])
+    return [second]
+
+
 def check_sprite_counts(work, source, api, job):
     # Simulate a third-party ZIP with its own manifest formatting and all-resource summary.
     with zipfile.ZipFile(source) as z:
@@ -153,6 +199,7 @@ def main():
         raise AssertionError('Job timeout')
     try:
         start()
+        locations = check_output_locations(work, api)
         assert api('/api/settings')['presets'] == []
         views = {'detail': {'format': 'png-all', 'scale': 1, 'fps': None}}
         assert api('/api/settings', {'view_options': views})['view_options']['detail']['fps'] == 3.75
@@ -262,6 +309,7 @@ def main():
         stop()
         start()
         assert api('/api/settings')['presets'] == [preset]
+        assert api('/api/settings')['output_locations'] == locations
         assert api('/api/settings')['card_width'] == 360
         assert next(p for p in api('/api/libraries')['packages'] if p['id']==p1)['version']=='2.0'
         assert api('/api/catalog?package=' + p1)[0]['favorite']
