@@ -12,13 +12,55 @@ async function testShortCycle(page,work){
  await openSprite(page,'spr_bounce');
  await page.locator('#detail-format').selectOption('png');
  await page.locator('#scrub').press('Home');
+ const scale=page.locator('#detail-scale'),grid=page.locator('#frame-grid');
+ const checkSize=async(width,height)=>{
+  await page.waitForFunction(([w,h])=>{
+   const grid=document.querySelector('#frame-grid'),images=grid.querySelectorAll('.frame-tile img');
+   return grid.scrollWidth<=grid.clientWidth&&images.length>0&&
+    [...images].every(img=>img.naturalWidth===64&&img.clientWidth===w&&img.clientHeight===h);
+  },[width,height]);
+ };
+ await scale.selectOption('1');
  await page.locator('#view-all').click();
- await page.waitForFunction(()=>{
-  const thumbs=document.querySelectorAll('.frame-tile img');
-  return thumbs.length===12&&[...thumbs].every(img=>img.naturalWidth===64);
- });
- assert(await page.locator('#frame-grid').evaluate(grid=>grid.scrollHeight<=grid.clientHeight));
+ await page.waitForFunction(()=>document.querySelectorAll('.frame-tile img').length===12);
+ await checkSize(64,42);
+ assert(await grid.evaluate(g=>g.scrollHeight<=g.clientHeight));
  await page.locator('#detail').screenshot({path:path.join(work,'all-frames.png')});
+ await scale.selectOption('5');
+ await checkSize(320,210);
+ assert(await grid.evaluate(g=>g.scrollHeight>g.clientHeight));
+ await page.locator('#detail').screenshot({path:path.join(work,'grid-5x.png')});
+ await page.setViewportSize({width:430,height:900});
+ await checkSize(320,210);
+ assert.equal(await page.locator('#columns-value').innerText(),'1');
+ await page.setViewportSize({width:1250,height:900});
+ await page.waitForFunction(()=>document.querySelector('#columns-value').value==='3');
+ await checkSize(320,210);
+ await page.setViewportSize({width:430,height:900});
+ await scale.selectOption('custom');
+ await page.locator('#detail-custom-scale').fill('2.25');
+ await checkSize(144,94); // 42 × 2.25 = 94.5, nearest even.
+ await scale.selectOption('15');
+ await page.waitForFunction(()=>document.querySelector('.frame-tile img')?.clientWidth===960);
+ await grid.scrollIntoViewIfNeeded();
+ assert(await grid.evaluate(g=>{
+  const img=g.querySelector('.frame-tile img'),box=g.getBoundingClientRect();
+  const style=getComputedStyle(g),dialog=g.closest('dialog');
+  if(img.clientHeight!==630||dialog.scrollWidth>dialog.clientWidth)return false;
+  if(![style.overflowX,style.overflowY].every(v=>v==='auto'||v==='scroll'))return false;
+  for(const edge of ['end','start']){
+   img.scrollIntoView({block:edge,inline:edge,container:'nearest'});
+   const r=img.getBoundingClientRect(),x=edge==='start'?r.left:r.right,y=edge==='start'?r.top:r.bottom;
+   if(x<box.left-1||x>box.left+g.clientWidth+1||y<box.top-1||y>box.top+g.clientHeight+1)return false;
+  }
+  img.scrollIntoView({block:'end',inline:'start',container:'nearest'});
+  return true;
+ }));
+ await page.screenshot({path:path.join(work,'grid-oversized.png')});
+ await scale.selectOption('1');
+ await checkSize(64,42);
+ await page.setViewportSize({width:1250,height:900});
+ await checkSize(64,42);
  await page.locator('#close').click();
 }
 
@@ -79,6 +121,13 @@ async function testGrid(page,work,index,requests){
  },index);
  assert((await grid.locator('img').count())<64);
  await page.screenshot({path:path.join(work,'preview-grid.png')});
+ // Zooming while inspecting late frames must not jump back to the selection at frame 0.
+ await page.locator('#detail-scale').selectOption('5');
+ await page.waitForFunction(()=>document.querySelector('.frame-tile img')?.clientWidth===640);
+ assert(await grid.evaluate(g=>g.scrollTop>g.scrollHeight/2&&g.scrollWidth<=g.clientWidth));
+ await page.locator('#detail-scale').selectOption('2');
+ assert.equal(await page.locator('#columns-value').innerText(),'3');
+ await tile.scrollIntoViewIfNeeded();
  await tile.click();
  await page.locator('#canvas').waitFor({state:'visible'});
  assert.equal(await page.locator('#view-single').getAttribute('aria-pressed'),'true');
@@ -152,6 +201,11 @@ async function testExport(page,output,index){
  await openSprite(page,'spr_uneven');
  await page.locator('#detail-format').selectOption('png-all');
  assert.match(await page.locator('#detail-size').innerText(),/按各帧原始尺寸/);
+ await page.locator('#view-all').click();
+ await page.waitForFunction(()=>document.querySelectorAll('.frame-tile img').length===2);
+ assert.deepEqual(await page.locator('.frame-tile img').evaluateAll(imgs=>
+  imgs.map(img=>[img.clientWidth,img.clientHeight])),[[24,16],[16,24]]);
+ await page.locator('#view-single').click();
  await page.locator('#detail-format').selectOption('png');
  assert.match(await page.locator('#detail-size').innerText(),/24 × 16/);
  const size=()=>page.locator('#canvas').evaluate(c=>[c.clientWidth,c.clientHeight]);

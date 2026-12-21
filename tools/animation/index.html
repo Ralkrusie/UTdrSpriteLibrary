@@ -131,7 +131,7 @@
     <dt>素材包</dt><dd id="help-packages">在「管理素材包」中导入 ZIP、编辑包信息或导出素材包。Windows 版还可以从游戏制作素材包。UT／DR 选择游戏目录，其它 GameMaker 项目直接选择兼容的 .win 文件。程序只读游戏数据。</dd>
     <dt>搜索与筛选</dt><dd>用空格组合关键词，用减号排除。例如 <code>spr walk -left</code> 查找同时包含 spr 和 walk 且不含 left 的名称。「更多筛选」可限制原始宽高和帧数。上下限相同表示精确匹配，留空表示不限。面积按原始宽度乘高度计算。</dd>
     <dt>勾选与收藏</dt><dd>卡片左上角勾选，右上角星星收藏。按住 Shift 再勾选或收藏另一项，可按当前顺序跨页操作。卡片大小只影响浏览。</dd>
-    <dt>预览与单独导出</dt><dd>点击图片查看详情。预览和导出使用同一缩放倍率。选择 1× 查看原始大小，超出预览区时可滚动查看。切换到「全部帧」可对照各帧，点击帧图回到对应帧并暂停。帧号从 0 开始。选择「PNG 当前帧」可单独导出该帧。原始 PNG 保留原图。桌面版可把准备好的预览图拖到其他软件。</dd>
+    <dt>预览与单独导出</dt><dd>点击图片查看详情。预览和导出使用同一缩放倍率，选择 1× 查看原始大小。「全部帧」按所选倍率排列，自动换行，也可调整每行帧数。超出预览区时可滚动查看。点击帧图回到对应帧并暂停。帧号从 0 开始。选择「PNG 当前帧」可单独导出该帧。原始 PNG 保留原图。桌面版可把准备好的预览图拖到其他软件。</dd>
     <dt>游戏原速推荐（测试，仅限DR，不完整）</dt><dd>开启后，打开精灵时会自动选中游戏中出现过的推荐速度。推荐按帧率从低到高排列，在速度菜单顶部标黄，可手动改选。没有推荐时沿用上次手动设置的速度。批量导出不受影响。已核对的好人汉化版中，同章相同变体也可参考原版速度。有些速度只用于一段动作，无法还原停顿或变速。</dd>
     <dt>批量导出与预设</dt><dd>勾选素材后批量导出 PNG、GIF、APNG 或透明 MOV。缩放范围 0.25–20×，速度 0.1–120 FPS。可保存常用预设；取消「使用预设」后才能编辑。批量与详情参数分别自动记忆。</dd>
     <dt>结果导出路径</dt><dd>在「常用目录」里保存并命名文件夹，之后可在主页或素材详情中切换。手动导出和拖拽共用当前目录，分别存入 normal 和 drag。移除常用目录或删除素材包都不会删除已有导出。命令行用法见程序 docs/CLI.md。</dd>
@@ -191,6 +191,15 @@
     <button id="frame-next">下一帧</button><span id="frame-label"></span>
   </div>
   <div class="controls detail-result-row"><p id="detail-status" aria-live="polite"></p><button id="detail-result" hidden>打开导出文件夹</button></div>
+</dialog>
+<dialog id="duplicate-export" aria-labelledby="duplicate-title" aria-describedby="duplicate-path">
+  <h2 id="duplicate-title">已导出过内容和参数完全相同的素材</h2>
+  <p id="duplicate-path"></p>
+  <form method="dialog" class="controls button-group">
+    <button value="open" class="primary" autofocus>打开已有目录</button>
+    <button value="again">再导出一份</button>
+    <button value="cancel">取消</button>
+  </form>
 </dialog>
 <dialog id="library-manager" aria-labelledby="manager-title">
   <div class="dialog-head"><h2 id="manager-title">素材包管理</h2><button id="close-library" class="quiet">关闭</button></div>

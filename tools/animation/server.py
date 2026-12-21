@@ -275,11 +275,18 @@ def main():
                         store.export_package(pid, out)
                     return self.reply({'file': str(out)})
                 if route == '/api/open-export':
-                    job = jobs.get(body.get('id'))
-                    if body.get('id') and not job:
-                        raise ValueError('找不到此导出记录')
-                    folder = Path(job['folder'] if job else prefs.set_output(body.get('output_dir', prefs.output_dir), remember=False))
-                    folder.mkdir(parents=True, exist_ok=True)
+                    if 'existing_folder' in body:
+                        folder = prefs.output_path(body['existing_folder'])
+                        if not folder.is_dir():
+                            raise ValueError('找不到已有导出目录，可能已被移动或删除')
+                    elif body.get('id'):
+                        job = jobs.get(body['id'])
+                        if not job:
+                            raise ValueError('找不到此导出记录')
+                        folder = Path(job['folder'])
+                        folder.mkdir(parents=True, exist_ok=True)
+                    else:
+                        folder = Path(prefs.set_output(body.get('output_dir', prefs.output_dir), remember=False))
                     open_folder(folder)
                     return self.reply({'folder': str(folder)})
                 if route in ('/api/export', '/api/open-folder'):

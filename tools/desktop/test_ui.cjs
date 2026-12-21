@@ -85,9 +85,31 @@ const {createFixture,importFixture}=require('./test_browse.cjs');
   await page.locator('#export-selected').click();
   await page.waitForFunction(()=>document.getElementById('job-status').textContent==='已导出 1 项');
   const outputFiles=fs.readdirSync(output,{recursive:true}).filter(name=>name.endsWith('.png'));assert(outputFiles.some(name=>name.includes('_3.75fps_5x.png')));
-  const duplicatePrompt=page.waitForEvent('dialog').then(async dialog=>{await dialog.dismiss();return dialog.message()});
-  await page.locator('#export-selected').click();
-  assert((await duplicatePrompt).includes('完全相同'));
+  const duplicate=page.locator('#duplicate-export');
+  const showDuplicate=async(button,folder)=>{
+   await page.locator(button).click();
+   await duplicate.waitFor();
+   assert.equal(await duplicate.locator('#duplicate-path').textContent(),folder);
+   assert(await duplicate.locator('[value=open]').evaluate(el=>el===document.activeElement));
+  };
+  const batchFolder=path.dirname(path.join(output,outputFiles[0]));
+  const opened=[];
+  // Capture the folder instead of launching the user's file manager.
+  await page.route('**/api/open-export',route=>{
+   opened.push(route.request().postDataJSON());
+   return route.fulfill({json:{}});
+  });
+  await showDuplicate('#export-selected',batchFolder);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#export-selected:enabled');
+  assert.deepEqual(opened,[{existing_folder:batchFolder}]);
+  assert.equal(await page.locator('#output-dir').inputValue(),output);
+  assert.equal(fs.readdirSync(path.dirname(batchFolder)).length,1);
+  await showDuplicate('#export-selected',batchFolder);
+  await duplicate.getByText('再导出一份').click();
+  await page.waitForSelector('#export-selected:enabled');
+  assert.equal(fs.readdirSync(path.dirname(batchFolder)).length,2);
+  assert(fs.existsSync(path.join(output,outputFiles[0])));
   const gap=await page.evaluate(()=>document.getElementById('open-result').getBoundingClientRect().left-document.getElementById('job-status').getBoundingClientRect().right);assert(gap>=12);
   await page.screenshot({path:path.join(work,'browser.png')});
   // Card sizing changes only the grid, and its preference survives reloading.
@@ -152,6 +174,19 @@ const {createFixture,importFixture}=require('./test_browse.cjs');
   // The preview of the 10 × 8 sprite should match its exported PNG.
   assert.equal(pngBytes.readUInt32BE(16),25);assert.equal(pngBytes.readUInt32BE(20),20);
   await page.screenshot({path:path.join(work,'detail.png')});
+  const pngFolder=path.dirname(path.join(output,png));
+  const beforeCancel=fs.readdirSync(output,{recursive:true});
+  await showDuplicate('#export-one',pngFolder);
+  await page.screenshot({path:path.join(work,'duplicate.png')});
+  // Escape must not reuse the previous "again" choice or close the detail view.
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#export-one:enabled');
+  await showDuplicate('#export-one',pngFolder);
+  await duplicate.getByText('取消').click();
+  await page.waitForSelector('#export-one:enabled');
+  assert.deepEqual(fs.readdirSync(output,{recursive:true}),beforeCancel);
+  assert.equal(opened.length,1);
+  await page.unroute('**/api/open-export');
   await page.locator('#close').click();
   await page.locator('#manage-library').click();
   assert.equal(await page.locator('.package-fields label').count(),3);

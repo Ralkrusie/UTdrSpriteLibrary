@@ -70,7 +70,7 @@ class Preferences:
             locations.append(entry)
         return locations
 
-    def set_output(self, value, remember=True, *, saved=False):
+    def output_path(self, value, *, saved=False):
         if not isinstance(value, (str, Path)) or not str(value).strip():
             raise ValueError('请输入完整的文件夹路径')
         path = Path(value).expanduser()
@@ -86,6 +86,10 @@ class Preferences:
         path = path.resolve()
         if any(path.is_relative_to(self.root / name) for name in ('packages', 'personal', 'cache', 'library')):
             raise ValueError('请选择素材、缓存与个人设置以外的导出位置')
+        return path
+
+    def set_output(self, value, remember=True, *, saved=False):
+        path = self.output_path(value, saved=saved)
         if not saved:
             path.mkdir(parents=True, exist_ok=True)
         if remember:

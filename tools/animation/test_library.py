@@ -53,6 +53,12 @@ def check_output_locations(work, api):
             raise AssertionError('Invalid output location accepted')
         except urllib.error.HTTPError as error:
             assert error.code == 400
+    # The user can move a result while the duplicate dialog is open.
+    try:
+        api('/api/open-export', {'existing_folder': str(a)})
+        raise AssertionError('Missing export directory recreated')
+    except urllib.error.HTTPError as error:
+        assert error.code == 400
     assert not a.exists() and settings()['output_dir'] == str(b)
     assert settings()['output_locations'] == [first, second]
     assert edit('remove', a) == [second] and not a.exists()
@@ -292,6 +298,8 @@ def main():
             assert all(suffix in name for name in names), names
             repeat = {'ids': [key], 'options': opts, 'output_dir': str(out)}
             assert api('/api/export', repeat)['duplicate']['folder'] == str(folder)
+            if fmt == 'original':
+                assert api('/api/open-folder', {'id': key, 'output_dir': str(out)})['duplicate']['folder'] == str(folder)
             if fmt == 'png':
                 assert 'duplicate' in api('/api/export', repeat | {'options': opts | {'fps': 7.5}})
                 allowed = job(api('/api/export', repeat | {'allow_duplicate': True}))

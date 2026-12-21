@@ -35,7 +35,19 @@ function batchValid(){
 
 const stateNames={queued:'排队中',running:'导出中',cancelled:'已取消',failed:'导出失败',done:'已完成',interrupted:'已中断'};
 let lastJob=null;
-async function confirmedExport(route,body){let r=await api(route,body);if(r.duplicate){if(!confirm('已在以下位置导出过完全相同的内容：\n'+r.duplicate.folder+'\n\n仍要再导出一份吗？'))return null;r=await api(route,{...body,allow_duplicate:true})}return r}
+async function confirmedExport(route,body){
+ const result=await api(route,body);
+ if(!result.duplicate)return result;
+ const dialog=$('duplicate-export'),folder=result.duplicate.folder;
+ $('duplicate-path').textContent=folder;
+ // Escape closes a dialog without replacing the previous button's return value.
+ dialog.returnValue='cancel';
+ dialog.showModal();
+ await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+ if(dialog.returnValue==='again')return api(route,{...body,allow_duplicate:true});
+ if(dialog.returnValue==='open')await api('/api/open-export',{existing_folder:folder});
+ return null;
+}
 async function startExport(route,body){
  if(exportBusy())return;
  startingExport=true;

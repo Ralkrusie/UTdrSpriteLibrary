@@ -4,7 +4,7 @@ let ticket=0, raf=0, complete=false, mixedSize=false, frameWidth=1, frameHeight=
 let previewWidth=1, previewHeight=1;
 const canvas=$('canvas'), stage=$('stage'), frameGrid=$('frame-grid');
 const cache=new Map();
-let columnPreference=null;
+let columnPreference=null, gridScale=1;
 
 const gameSpeedMenu=createGameSpeedMenu($('detail-speed'),$('detail-fps'),$('game-fps-hint'),$('detail-custom-label'),' FPS',()=>{
   // A first lookup may finish after the animation has already started.
@@ -40,6 +40,7 @@ function updateDetailOptions(){
   const width=scaledPixels(w,scale??1), height=scaledPixels(h,scale??1);
   canvas.style.width=width+'px';
   canvas.style.height=height+'px';
+  if(!frameGrid.hidden&&gridScale!==(scale??1))layoutGrid();
   if(w!==previewWidth||h!==previewHeight){
     previewWidth=w;
     previewHeight=h;
@@ -147,6 +148,11 @@ function play(){
   raf=requestAnimationFrame(tick);
 }
 
+function sizeFrameImage(img,ref){
+  img.width=scaledPixels(ref.width,gridScale);
+  img.height=scaledPixels(ref.height,gridScale);
+}
+
 // Tiles keep their positions for scrolling and keyboard navigation. Only nearby tiles own images.
 const visibleFrames=new IntersectionObserver(entries=>{
   for(const entry of entries){
@@ -158,6 +164,7 @@ const visibleFrames=new IntersectionObserver(entries=>{
     }else if(ref.image&&!box.firstChild){
       const img=new Image();
       img.alt='';
+      sizeFrameImage(img,ref);
       img.onerror=()=>{if(img.parentNode===box)box.textContent='加载失败'};
       img.src='/'+ref.image;
       box.append(img);
@@ -165,26 +172,45 @@ const visibleFrames=new IntersectionObserver(entries=>{
   }
 },{root:frameGrid,rootMargin:'100px 0px'});
 
-function layoutGrid(){
-  if(!active||!frameGrid.offsetWidth)return;
-  const n=active.frames.length, w=frameGrid.offsetWidth, h=frameGrid.offsetHeight;
-  const max=Math.max(1,Math.min(12,n,Math.floor(w/66)));
-  const auto=Math.min(Math.ceil(Math.sqrt(n*w/h)),Math.max(1,Math.floor(w/110)));
-  const cols=Math.min(max,columnPreference??Math.ceil(n/Math.ceil(n/auto)));
+// After scrolling away from the selection, keep the row being inspected in view.
+function visibleGridAnchor(selected,gap){
+  const top=frameGrid.getBoundingClientRect().top, rect=selected.getBoundingClientRect();
+  if(rect.bottom>top&&rect.top<top+frameGrid.clientHeight)return selected;
+  const middle=frameGrid.scrollTop+frameGrid.clientHeight/2;
+  const row=Math.floor(middle/(rect.height+gap));
+  return frameGrid.children[row*Number($('frame-columns').value)]??selected;
+}
+
+function layoutGrid(opening=false){
+  if(!active||frameGrid.hidden||!frameGrid.childElementCount)return;
+  const available=frameGrid.clientWidth;
+  if(!available)return;
+  const gap=parseFloat(getComputedStyle(frameGrid).columnGap), n=active.frames.length;
+  const selected=frameGrid.children[frame];
+  const anchor=opening?selected:visibleGridAnchor(selected,gap);
+  const scale=scaleValue(true)??1;
+  if(gridScale!==scale){
+    gridScale=scale;
+    for(const img of frameGrid.querySelectorAll('img')){
+      sizeFrameImage(img,active.frames[img.closest('.frame-tile').dataset.index]);
+    }
+  }
+  // Reserve room for the largest frame even before lazy loading. Trim padding, never pixels.
+  const width=scaledPixels(frameWidth,scale), height=scaledPixels(frameHeight,scale);
+  const minWidth=Math.max(60,width+2); // Frame number and 1px borders.
+  const max=Math.max(1,Math.min(12,n,Math.floor((available+gap)/(minWidth+gap))));
+  const cols=Math.min(max,columnPreference??Math.ceil(n/Math.ceil(n/max)));
+  const tileWidth=Math.max(minWidth,Math.min(width+12,Math.floor((available+gap)/cols)-gap));
   $('frame-columns').max=max;
+  $('frame-columns').disabled=max===1;
   $('frame-columns').value=cols;
   $('columns-value').value=cols;
-  const rows=Math.ceil(n/cols);
-  const fit=Math.floor((h+8)/rows)-8;
-  const height=fit>=94?fit:Math.max(94,Math.min(220,Math.floor(w/cols)));
   frameGrid.style.setProperty('--columns',cols);
-  frameGrid.style.setProperty('--row-height',height+'px');
+  frameGrid.style.setProperty('--tile-width',tileWidth+'px');
+  frameGrid.style.setProperty('--frame-height',height+'px');
+  anchor.scrollIntoView({block:'nearest',inline:'nearest',container:'nearest'});
 }
-function layoutAtCurrentFrame(){
-  layoutGrid();
-  frameGrid.children[frame]?.scrollIntoView({block:'nearest'});
-}
-new ResizeObserver(layoutAtCurrentFrame).observe(frameGrid);
+new ResizeObserver(()=>layoutGrid()).observe(frameGrid);
 
 function switchView(grid){
   pause();
@@ -208,13 +234,13 @@ function switchView(grid){
     visibleFrames.observe(tile);
   });
   frameGrid.append(fragment);
-  layoutAtCurrentFrame();
+  layoutGrid(true);
 }
 $('view-all').onclick=()=>{if(frameGrid.hidden)switchView(true)};
 $('view-single').onclick=()=>{if(stage.hidden)switchView(false)};
 $('frame-columns').oninput=()=>{
   columnPreference=+$('frame-columns').value;
-  layoutAtCurrentFrame();
+  layoutGrid();
 };
 frameGrid.onclick=e=>{
   const tile=e.target.closest('.frame-tile');
