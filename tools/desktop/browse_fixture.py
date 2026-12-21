@@ -45,11 +45,11 @@ def build(folder):
         return {'name': name, 'id': hashlib.sha256(name.encode()).hexdigest(), 'chapters': list(chapters),
                 'width': width, 'height': height, 'speed': 1, 'speed_type': 'FramesPerGameFrame', 'frames': frames}
 
-    def package(filename, game, sprites):
+    def package(filename, game, sprites, sources=()):
         groups = [{'kind': 'sprite', 'name': v['name'], 'variants': [v]} for v in sprites]
         (folder / 'catalog.json').write_text(json.dumps({'schema': 1, 'items': groups}), encoding='utf-8')
         make_package(folder, folder / (filename + '.zip'), {
-            'game': game, 'name': filename, 'version': '1', 'language': '', 'sources': [],
+            'game': game, 'name': filename, 'version': '1', 'language': '', 'sources': sources,
         })
 
     # Chapter 5 crosses the 48-item page boundary. Chapter 2 provides ties in both area and frame count.
@@ -74,6 +74,21 @@ def build(folder):
     uneven['frames'].extend(sprite('tall', 8, 12, 1)['frames'])
     package('preview', 'GM', [sprite('spr_long', 128, 56, 128), *incomplete, uneven,
                               sprite('spr_bounce', 64, 42, 12)])
+
+    # Only the lookup keys are from the reference cases. Reuse the original bouncing-ball frames.
+    ui = ROOT / 'tools/animation'
+    cases = json.loads((ui / 'game-fps-cases.json').read_text(encoding='utf-8'))
+    table = json.loads((ui / 'dr-game-fps.v1.json').read_text(encoding='utf-8'))
+
+    def sources_for(digest):
+        return [{'file': f'chapter{ch}_windows/data.win', 'sha256': entry[digest]}
+                for ch, entry in table['chapters'].items()]
+
+    rates = [sprite('spr_bounce', 64, 42, 12, cases[i]['chapters']) | {'id': cases[i]['id'], 'name': name}
+             for i, name in [(13, 'spr_shared'), (9, 'spr_precise'), (1, 'spr_unrated'), (12, 'spr_fifth')]]
+    package('rates', 'DR', rates, sources_for('sha256'))
+    package('rates-zh', 'DR', rates, sources_for('zhSha256'))
+    package('unverified', 'DR', rates)
 
 
 if __name__ == '__main__':

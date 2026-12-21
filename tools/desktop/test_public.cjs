@@ -12,6 +12,24 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.waitForFunction(()=>document.querySelector('#library-summary')?.textContent==='导入素材包以开始');
   await page.locator('.game-title').evaluate(image=>image.decode());
+  const version=JSON.parse(fs.readFileSync(path.join(root,'resources/app/package.json'),'utf8')).version;
+  await page.locator('#app-version').waitFor();
+  assert.equal(await page.locator('#app-version').innerText(),'v'+version);
+  const recommendation=page.locator('.game-fps-control');
+  await recommendation.hover();
+  assert.equal(await recommendation.getAttribute('title'),'详情见右上角“使用说明”');
+  await recommendation.click();
+  assert(await page.locator('#game-fps').isChecked());
+  await recommendation.click();
+  assert(!await page.locator('#game-fps').isChecked());
+  await page.locator('#open-help').click();
+  const title=page.locator('#help dt').filter({hasText:'游戏原速推荐'});
+  assert.equal(await title.innerText(),'游戏原速推荐（测试，仅限DR，不完整）');
+  assert(await title.evaluate(dt=>parseInt(getComputedStyle(dt).fontWeight)>=600));
+  assert.equal(await title.evaluate(dt=>dt.nextElementSibling.innerText),'开启后，打开精灵时会自动选中游戏中出现过的推荐速度。推荐按帧率从低到高排列，在速度菜单顶部标黄，可手动改选。没有推荐时沿用上次手动设置的速度。批量导出不受影响。已核对的好人汉化版中，同章相同变体也可参考原版速度。有些速度只用于一段动作，无法还原停顿或变速。');
+  await title.scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(work,'help.png')});
+  await page.locator('#close-help').click();
   const state=await page.evaluate(async()=>({
    libraries:await (await fetch('/api/libraries')).json(),
    settings:await (await fetch('/api/settings')).json(),
@@ -65,9 +83,20 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    },{reference,current:state.title});
    assert(equal,'Visible title pixels differ');
   }
-  for(const width of [1250,640,360]){
+  for(const width of [1250,851,640,581,500,421,420,360]){
    await page.setViewportSize({width,height:900});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   const [logo,number,description,help]=await page.locator('.game-title, #app-version, .app-description, #open-help').evaluateAll(nodes=>
+    nodes.map(n=>n.getBoundingClientRect().toJSON()));
+   assert.equal(logo.width,width>420?357:238);
+   assert.equal(logo.height,width>420?48:32);
+   assert(logo.right<=number.left||logo.bottom<=number.top);
+   assert(number.right<=description.left||number.bottom<=description.top);
+   assert(help.right>=width-70);
+   for(const item of [logo,number,description]){
+    assert(item.right<=help.left||item.bottom<=help.top||help.bottom<=item.top);
+   }
+   if(width===1250)assert(logo.right<number.left&&number.right<description.left&&logo.bottom===number.bottom);
    await page.screenshot({path:path.join(work,`empty-${width}.png`)});
   }
   assert.deepEqual(errors,[]);assert(!fs.existsSync(path.join(original,'data')));

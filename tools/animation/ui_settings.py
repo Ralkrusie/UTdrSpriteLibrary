@@ -8,6 +8,7 @@ def read_settings(prefs):
         'output_locations': prefs.output_locations,
         'presets': prefs.get('presets', []),
         'card_width': prefs.get('card_width', 230),
+        'game_fps_enabled': prefs.get('game_fps_enabled', False),
         'view_options': prefs.get('view_options', {}),
     }
 
@@ -24,6 +25,10 @@ def normalized(value, *, detail=False):
 
 def update_settings(prefs, body):
     changes = {}
+    if 'game_fps_enabled' in body:
+        if type(body['game_fps_enabled']) is not bool:
+            raise ValueError('游戏原速推荐设置无效')
+        changes['game_fps_enabled'] = body['game_fps_enabled']
     if 'view_options' in body:
         views = body['view_options']
         if not isinstance(views, dict) or set(views) - {'batch', 'detail'}:

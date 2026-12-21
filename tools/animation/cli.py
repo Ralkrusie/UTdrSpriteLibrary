@@ -20,7 +20,7 @@ from import_game import GAME_KINDS, check_destination, extract, package_metadata
 from library import LibraryStore, make_package
 from preferences import Preferences
 
-VERSION = '0.4.2'
+VERSION = '0.4.3'
 CONTRACT = 1
 RANGE_MINIMUMS = {'width': 1, 'height': 1, 'frames': 0}
 SORT_ORDERS = ('catalog', 'name', 'name-desc', 'area', 'area-desc', 'frames', 'frames-desc')

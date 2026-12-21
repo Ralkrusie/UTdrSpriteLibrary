@@ -6,6 +6,17 @@ const canvas=$('canvas'), stage=$('stage'), frameGrid=$('frame-grid');
 const cache=new Map();
 let columnPreference=null;
 
+const gameSpeedMenu=createGameSpeedMenu($('detail-speed'),$('detail-fps'),$('game-fps-hint'),$('detail-custom-label'),' FPS',()=>{
+  // A first lookup may finish after the animation has already started.
+  if(playing)play();
+  updateDetailOptions();
+});
+function refreshGameSpeeds(opening=false){
+  const pkg=libraryInfo.packages.find(p=>p.id===currentPackage);
+  gameSpeedMenu.update($('game-fps').checked,pkg,active,+$('chapter').value||null,opening);
+}
+$('chapter').addEventListener('change',()=>refreshGameSpeeds());
+
 function detailFps(){
   const fps=$('detail-fps').valueAsNumber;
   return !validFps(fps)&&$('detail-format').value.startsWith('png')?3.75:fps;
@@ -216,6 +227,7 @@ frameGrid.onclick=e=>{
 function resetPreview(){
   ticket++;
   active=null;
+  refreshGameSpeeds();
   frame=0;
   complete=false;
   evictExcept(new Set());
@@ -254,6 +266,7 @@ async function openSprite(id){
     $('scrub').max=Math.max(0,v.frames.length-1);
     $('view-switch').hidden=v.frames.length<2;
     for(const id of ['play','scrub','frame-prev','frame-next'])$(id).disabled=v.frames.length<2;
+    refreshGameSpeeds(true);
     updateDetailOptions();
     if(v.frames.length>1&&$('detail-format').value!=='png')play();
     else showFrame(0);

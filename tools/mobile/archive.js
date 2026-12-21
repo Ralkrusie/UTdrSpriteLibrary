@@ -24,15 +24,28 @@ export class SpriteArchive {
   }
   if(p!==bytes.length)throw Error('ZIP 目录长度无效');
   const archive=new SpriteArchive(file,entries,offset),meta=await archive.json('manifest.json'),catalog=await archive.json('catalog.json');
-  if(meta.format!=='UTdrSpriteLibrary'||meta.schema!==1||!['UT','DR','GM'].includes(meta.game)||!['name','version','language'].every(k=>typeof meta[k]==='string'&&meta[k].length<=500)||!meta.name.trim()||!Array.isArray(meta.sources))throw Error('请选择桌面版导出的 v1 ZIP 素材包');
+  if(meta?.format!=='UTdrSpriteLibrary'||meta.schema!==1||!['UT','DR','GM'].includes(meta.game)||!['name','version','language'].every(k=>typeof meta[k]==='string'&&meta[k].length<=500)||!meta.name.trim())throw Error('请选择桌面版导出的 v1 ZIP 素材包');
+  // Older v1 manifests may omit sources. Hashing still uses the original ZIP bytes.
+  if(meta.sources===undefined)meta.sources=[];
+  if(!Array.isArray(meta.sources)||meta.sources.some(s=>!s||typeof s.file!=='string'||typeof s.sha256!=='string'||!/^[a-f0-9]{64}$/.test(s.sha256)))throw Error('来源摘要无效');
   const all=[],ids=new Set();archive.refs=new Map();
   if(!Array.isArray(catalog.items))throw Error('素材目录无效');
   for(const group of catalog.items){if(group.kind!=='sprite')continue;if(!Array.isArray(group.variants))throw Error('素材变体无效');for(const v of group.variants){
    if(!/^[a-f0-9]{64}$/.test(v.id)||ids.has(v.id)||typeof v.name!=='string'||!Array.isArray(v.chapters)||v.chapters.some(n=>!Number.isInteger(n)||n<1)||!Array.isArray(v.frames)||v.frames.length>10000||!['width','height'].every(k=>Number.isInteger(v[k])&&v[k]>0&&v[k]<=32768))throw Error('素材条目无效');
-   ids.add(v.id);const frames=v.frames.map(f=>{if(!f.image)return null;if(!entries.has(f.image)||!f.image.startsWith('images/')||!['width','height'].every(k=>Number.isInteger(f[k])&&f[k]>0&&f[k]<=32768))throw Error('素材缺帧或尺寸无效');const shape=[f.width,f.height];if(archive.refs.has(f.image)&&String(archive.refs.get(f.image))!==String(shape))throw Error('帧尺寸冲突');archive.refs.set(f.image,shape);return f.image});
-   all.push({...v,previewPixels:v.frames.reduce((n,f)=>n+(f.image?f.width*f.height:0),0),frames,count:frames.length,complete:!!frames.length&&frames.every(Boolean),thumbnail:frames.find(Boolean)});
+   ids.add(v.id);
+   let previewPixels=0,maxFramePixels=0;
+   const frames=v.frames.map(f=>{
+    if(!f.image)return null;
+    if(!entries.has(f.image)||!f.image.startsWith('images/')||!['width','height'].every(k=>Number.isInteger(f[k])&&f[k]>0&&f[k]<=32768))throw Error('素材缺帧或尺寸无效');
+    const shape=[f.width,f.height];
+    if(archive.refs.has(f.image)&&String(archive.refs.get(f.image))!==String(shape))throw Error('帧尺寸冲突');
+    archive.refs.set(f.image,shape);
+    const pixels=f.width*f.height;
+    previewPixels+=pixels;maxFramePixels=Math.max(maxFramePixels,pixels);
+    return f.image;
+   });
+   all.push({...v,maxFramePixels,previewPixels,frames,count:frames.length,complete:!!frames.length&&frames.every(Boolean),thumbnail:frames.find(Boolean)});
   }}
-  if(meta.sources.some(s=>!s||typeof s.file!=='string'||! /^[a-f0-9]{64}$/.test(s.sha256)))throw Error('来源摘要无效');
   if(!all.length)throw Error('素材包没有精灵');Object.assign(archive,{meta,all});return archive;
  }
  async read(start,end){

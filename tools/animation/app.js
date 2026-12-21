@@ -1,5 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
+window.spriteDesktop?.getVersion?.()
+ .then(version=>{$('app-version').textContent='v'+version})
+ .catch(error=>console.warn('无法读取软件版本',error));
 let jobId=null, startingExport=false;
 function exportBusy(){return startingExport||!!jobId}
 function el(t,text,cls){let e=document.createElement(t);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
@@ -79,12 +82,20 @@ let cardSizeEdited=false;
 function applyCardSize(value){const width=Number.isFinite(value)?Math.max(180,Math.min(360,Math.round(value/10)*10)):230;const panel=document.querySelector('.browser-panel');panel.style.setProperty('--card-width',width+'px');panel.style.setProperty('--preview-height',Math.round(140*width/230)+'px');$('card-size').value=width;$('card-size-value').textContent=width+' px'}
 $('card-size').oninput=()=>{cardSizeEdited=true;applyCardSize(+$('card-size').value)};
 $('card-size').onchange=()=>api('/api/settings',{card_width:+$('card-size').value}).catch(e=>$('error').textContent=e.message);
+let gameFpsEdited=false;
+$('game-fps').onchange=()=>{
+  gameFpsEdited=true;
+  refreshGameSpeeds();
+  saveViewSettings({game_fps_enabled:$('game-fps').checked});
+};
 window.addEventListener('DOMContentLoaded',async()=>{
   try{
     const r=await api('/api/settings');
     outputPaths.initialize(r);
     if(!cardSizeEdited)applyCardSize(r.card_width);
     restoreViews(r.view_options||{});
+    if(!gameFpsEdited)$('game-fps').checked=r.game_fps_enabled===true;
+    refreshGameSpeeds(!!active);
     savedPresets=r.presets||[];
     presetMenu();
   }catch(e){$('error').textContent=e.message}
@@ -150,16 +161,24 @@ const viewEdited={batch:false,detail:false};let viewSave=Promise.resolve();
 $('detail-format').value=window.spriteDesktop?'gif':'apng';$('detail-fps').value=3.75;
 function rememberView(detail=false){
  const key=detail?'detail':'batch';viewEdited[key]=true;
- const value=detail?{format:$('detail-format').value,scale:scaleValue(true),fps:detailFps()}:options();
+ const value=detail?{format:$('detail-format').value,scale:scaleValue(true),fps:gameSpeedMenu.manualFps??detailFps()}:options();
  if(value.scale===null||!Number.isFinite(value.fps)||value.fps<.1||value.fps>120)return;
- viewSave=viewSave.catch(()=>{}).then(()=>api('/api/settings',{view_options:{[key]:value}})).catch(e=>$('error').textContent=e.message);
+ saveViewSettings({view_options:{[key]:value}});
+}
+function saveViewSettings(settings){
+ viewSave=viewSave.then(()=>api('/api/settings',settings)).catch(e=>$('error').textContent=e.message);
 }
 function restoreViews(views){
  for(const key of ['batch','detail']){
   const v=views[key];if(!v||viewEdited[key])continue;const detail=key==='detail';
   $(detail?'detail-format':'format').value=v.format;setScale(v.scale,detail);
+  if(detail&&active)gameSpeedMenu.update(false);
   setFps(v.fps,detail);
-  if(detail){$('detail-custom-label').hidden=$('detail-speed').value!=='custom';updateDetailOptions()}else batchChanged();
+  if(detail){
+   updateDetailOptions();
+   // The first preview may already be running when saved settings arrive.
+   if(playing){if(v.format==='png')pause();else play()}
+  }else batchChanged();
  }
 }
 for(const id of ['format','scale','custom-scale','speed-mode','fps'])$(id).addEventListener('change',()=>rememberView());

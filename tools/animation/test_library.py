@@ -70,6 +70,7 @@ def check_sprite_counts(work, source, api, job):
         manifest = json.loads(z.read('manifest.json')) | {'game': 'GM'}
         original = json.loads(z.read('catalog.json'))['items'][0]['variants'][0]
         png = z.read('images/0.png')
+    del manifest['sources']  # An older ZIP can omit sources. Preserve its original manifest.
     manifest_bytes = (json.dumps(manifest, indent=2) + '\n').encode()
     image = original['frames'][0]
     variants = [original | {'id': str(i) * 64, 'name': f'spr_{i}', 'chapters': [], 'frames': frames}
@@ -90,6 +91,7 @@ def check_sprite_counts(work, source, api, job):
         pid = imported['package_id']
         assert not imported['duplicate'] and imported['sprite_counts'] == expected
         info, = api('/api/libraries')['packages']
+        assert info['sources'] == []
         assert info['count'] == len(sprites) and info['sprite_counts'] == expected
         assert sum(v['complete'] for v in api('/api/catalog?package=' + pid)) == count
         out = work / f'unchanged-{count}.zip'
@@ -122,6 +124,13 @@ def main():
     zip1 = make_package(source, work / 'one.zip', metadata)
     zip2 = make_package(source, work / 'two.zip', metadata | {'version': '2', 'language': 'ZH'})
     original_digest = sha(zip1)
+    for index, invalid in enumerate((None, 'DR', [None], [{'file': 'data.win', 'sha256': 'incomplete'}])):
+        invalid_zip = make_package(source, work / f'invalid-sources-{index}.zip', metadata | {'sources': invalid})
+        try:
+            Package(invalid_zip, verify=True).close()
+            raise AssertionError('Invalid sources accepted')
+        except ValueError:
+            pass
     with zipfile.ZipFile(zip1) as src, zipfile.ZipFile(work/'rezipped.zip', 'w', compression=zipfile.ZIP_STORED) as dest:
         for name in reversed(src.namelist()):dest.writestr(name, src.read(name))
     # Path traversal and duplicate paths must never enter managed storage.
@@ -201,6 +210,15 @@ def main():
         start()
         locations = check_output_locations(work, api)
         assert api('/api/settings')['presets'] == []
+        assert api('/api/settings')['game_fps_enabled'] is False
+        assert api('/api/settings', {'game_fps_enabled': True})['game_fps_enabled'] is True
+        for invalid in (0, 1, 'false', None):
+            try:
+                api('/api/settings', {'game_fps_enabled': invalid})
+                raise AssertionError('Invalid game FPS switch accepted')
+            except urllib.error.HTTPError as error:
+                assert error.code == 400
+        assert api('/dr-game-fps.v1.json') == json.loads((ROOT / 'tools/animation/dr-game-fps.v1.json').read_bytes())
         views = {'detail': {'format': 'png-all', 'scale': 1, 'fps': None}}
         assert api('/api/settings', {'view_options': views})['view_options']['detail']['fps'] == 3.75
         assert api('/api/settings')['card_width'] == 230
@@ -311,6 +329,7 @@ def main():
         assert api('/api/settings')['presets'] == [preset]
         assert api('/api/settings')['output_locations'] == locations
         assert api('/api/settings')['card_width'] == 360
+        assert api('/api/settings')['game_fps_enabled'] is True
         assert next(p for p in api('/api/libraries')['packages'] if p['id']==p1)['version']=='2.0'
         assert api('/api/catalog?package=' + p1)[0]['favorite']
         api('/api/library/delete', {'id': p1})

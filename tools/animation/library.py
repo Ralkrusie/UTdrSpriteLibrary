@@ -60,10 +60,13 @@ class Package:
             for key in ('name', 'version', 'language'):
                 if not isinstance(m.get(key), str) or len(m[key]) > 500:
                     raise ValueError('素材包信息不完整')
-            if not m['name'].strip() or not isinstance(m.get('sources'), list):
+            # Some v1 packages omit source fingerprints. They can still be browsed.
+            m.setdefault('sources', [])
+            if not m['name'].strip() or not isinstance(m['sources'], list):
                 raise ValueError('素材包缺少名称或来源摘要')
             for source in m['sources']:
-                if not isinstance(source.get('file'), str) or not re.fullmatch('[0-9a-f]{64}', source.get('sha256', '')):
+                if (not isinstance(source, dict) or not isinstance(source.get('file'), str)
+                        or not isinstance(source.get('sha256'), str) or not re.fullmatch('[0-9a-f]{64}', source['sha256'])):
                     raise ValueError('无效来源摘要')
             catalog = json.loads(self.zip.read('catalog.json'))
             self.variants = {}

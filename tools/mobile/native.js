@@ -8,7 +8,9 @@ export async function nativeExport(blob,name,action){
   const token=AndroidExports.begin(name);
   for(let offset=0;offset<blob.size;offset+=49152){
    const bytes=new Uint8Array(await blob.slice(offset,offset+49152).arrayBuffer());
-   let binary='';for(const byte of bytes)binary+=String.fromCharCode(byte);
+   // Keep argument lists small on WebView, without concatenating one character per byte.
+   let binary='';
+   for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
    if(!AndroidExports.append(token,btoa(binary)))throw Error('文件写入失败');
   }
   if(!AndroidExports.finish(token,action))throw Error('无法完成操作');

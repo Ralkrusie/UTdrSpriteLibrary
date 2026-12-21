@@ -1,0 +1,21 @@
+/* Keep the native select and its keyboard controls. */
+select.has-game-speeds option { color: var(--text, #f4f1fb); background: var(--surface, #101014); }
+select.has-game-speeds option.recommended,
+select.has-game-speeds:has(option.recommended:checked) { color: var(--yellow, #ffe943); }
+
+@supports (appearance: base-select) {
+  select.has-game-speeds, select.has-game-speeds::picker(select) { appearance: base-select; }
+  select.has-game-speeds::picker(select) {
+    background: var(--surface, #101014);
+    border: 1px solid var(--edge, #9691b7);
+    border-radius: 0;
+    max-height: min(60vh, 24rem);
+  }
+  select.has-game-speeds option { padding: 7px 10px; cursor: pointer; }
+  select.has-game-speeds option:is(:hover, :focus-visible) { background: #312e42; }
+  select.has-game-speeds option:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
+  select.has-game-speeds option::checkmark { order: 1; margin-left: auto; }
+  @media (pointer: coarse) {
+    select.has-game-speeds option { min-height: 44px; }
+  }
+}

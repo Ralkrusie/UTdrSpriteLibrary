@@ -1,6 +1,6 @@
 {
   "name": "utdr-sprite-library",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "main": "main.cjs",
   "private": true,
   "license": "GPL-3.0-or-later",

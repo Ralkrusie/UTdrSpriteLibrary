@@ -205,7 +205,8 @@ def main():
                 if path == '/ui-heart.png':
                     file = UI / 'ui-assets/spr_dodgeheart_0.png' if FROZEN else ROOT / 'assets/ui/spr_dodgeheart_0.png'
                     return self.bytes(file.read_bytes(), 'image/png')
-                if path in ('/', '/app.js', '/output.js', '/browse.js', '/preview.js', '/style.css', '/drag-ui.js', '/library-ui.js'):
+                if path in ('/', '/app.js', '/output.js', '/browse.js', '/preview.js', '/style.css', '/drag-ui.js', '/library-ui.js',
+                            '/game-fps.js', '/game-fps.css', '/dr-game-fps.v1.json'):
                     file = UI / ('index.html' if path == '/' else path[1:])
                     if not file.exists() and path == '/drag-ui.js':
                         file = UI.parent / 'desktop' / 'drag-ui.js'

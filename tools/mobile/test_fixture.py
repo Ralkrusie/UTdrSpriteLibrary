@@ -68,3 +68,26 @@ with zipfile.ZipFile(root / 'long.zip', 'w', compression=zipfile.ZIP_DEFLATED) a
     archive.writestr('catalog.json', json.dumps({'items': [dict(kind='sprite', variants=[long_sprite])]}))
     for path, data in frames.items():
         archive.writestr(path, data)
+
+# Only the matching metadata uses the handoff examples. Images stay synthetic.
+animation = Path(__file__).resolve().parents[1] / 'animation'
+chapters = json.loads((animation / 'dr-game-fps.v1.json').read_text(encoding='utf-8'))['chapters']
+cases = json.loads((animation / 'game-fps-cases.json').read_text(encoding='utf-8'))
+sources = [dict(file=f'chapter{n}_windows/data.win', sha256=c['sha256']) for n, c in chapters.items()]
+zh_sources = [dict(file=f'chapter{n}_windows/data.win', sha256=c['zhSha256']) for n, c in chapters.items()]
+old_fifth = 'b6dee44ee31d6590d2f1b773a7cd730273493401c4cb27d500ef6585fdaff402'
+old_sources = [s | {'sha256': old_fifth} if s['file'] == 'chapter5_windows/data.win' else s for s in sources]
+sprites = [variant | dict(id=case['id'], chapters=case['chapters']) for case in (cases[13], cases[9], cases[12])]
+sprites.append(variant)  # Same name and frames, but no known variant ID.
+original_only = next(vid for vid, entry in chapters['5']['byVariant'].items() if entry.get('originalOnly'))
+sprites.append(variant | dict(id=original_only, chapters=[5]))
+base = {k: v for k, v in meta.items() if k != 'sources'}
+for name, fields in [('rates', {'sources': sources}), ('rates-zh', {'sources': zh_sources}),
+                     ('old-fifth', {'sources': old_sources, 'language': '好人汉化版'}),
+                     ('legacy', {}), ('null-source', {'sources': None}),
+                     ('bad-source', {'sources': [sources[0] | {'sha256': 'invalid'}]})]:
+    with zipfile.ZipFile(root / (name + '.zip'), 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('manifest.json', json.dumps(base | {'name': name} | fields))
+        archive.writestr('catalog.json', json.dumps({'items': [dict(kind='sprite', variants=sprites)]}))
+        for path, data in frames.items():
+            archive.writestr(path, data)

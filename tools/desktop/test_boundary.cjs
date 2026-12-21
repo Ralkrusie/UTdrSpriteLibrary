@@ -7,6 +7,9 @@ vm.runInContext(fs.readFileSync(__dirname+'/main.cjs','utf8'),context);
 assert.throws(()=>handlers.get('sprite:prepare')({sender:{}},{}),/Invalid caller/);
 vm.runInContext("win={webContents:{mainFrame:{url:'http://127.0.0.1:8930/'}}};base='http://127.0.0.1:8930';",context);
 const event=vm.runInContext('({sender:win.webContents,senderFrame:win.webContents.mainFrame})',context);
+electron.app.getVersion=()=>require('./package.json').version;
+assert.equal(handlers.get('sprite:version')(event),electron.app.getVersion());
+assert.throws(()=>handlers.get('sprite:version')({sender:{}}),/Invalid caller/);
 (async()=>{
  const opened=[];electron.shell.openExternal=async url=>opened.push(url);
  const external=handlers.get('sprite:open-external');

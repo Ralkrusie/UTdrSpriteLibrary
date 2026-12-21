@@ -43,12 +43,22 @@ CLI 集成检查（所有测试数据与导出写入 `releases/` 独立目录）
 
 Windows 实窗测试需要 Node.js 能加载 Playwright，并使用仓库的 Python 环境或 `PYTHON` 指定的解释器生成原创测试素材。每次在 `releases/` 下创建独立测试目录。
 
+`tools/animation/dr-game-fps.v1.json` 随桌面版、PWA 和 APK 离线打包。日常构建直接使用该表。查询测试只依赖 Node.js，实窗测试还会检查展开的菜单、重启和动图导出。
+
 ```powershell
+node tools/animation/test_game_fps.cjs
+node tools/desktop/test_game_fps.cjs releases/windows-new
 node tools/desktop/test_drag.cjs
 node tools/desktop/test_output.cjs releases/windows-new
 node tools/desktop/test_browse.cjs releases/windows-new
 node tools/desktop/test_preview.cjs releases/windows-new
 node tools/desktop/test_ui.cjs releases/windows-new
+```
+
+仅维护推荐表时，另行提供已有的 v2 索引、已核对的原版和好人汉化版 ZIP。以下命令只读这三个输入，生成新的候选表。脚本按索引中原版各章节的来源摘要重新校验输入包，并检查汉化版同章共有的变体。核对候选表后再替换源码资源，同步检查 `game-fps-cases.json` 和测试中的覆盖数。
+
+```powershell
+.venv\Scripts\python tools/animation/prepare_game_fps.py --index 精灵速度索引.json --original DR原版.zip --zh DR好人汉化.zip --out releases/dr-game-fps-new.json
 ```
 
 ## 本地候选包
@@ -98,19 +108,23 @@ Safari 分享菜单 → 添加到主屏幕；安卓浏览器菜单 → 安装应
 
 导入桌面版 v1 ZIP，按需解压帧，支持存储与 Deflate 压缩；需要支持 `DecompressionStream('deflate-raw')` 的现代浏览器。首版限制 ZIP 512 MiB、总解压 1 GiB，不支持 ZIP64。导入校验 CRC、索引、路径和 PNG 头尺寸；包身份沿用桌面内容摘要。支持多包切换／移除、搜索、章节／多帧／同名／收藏筛选、卡片大小、帧预览、独立批量／详情参数记忆和收藏。手机版不提供图片复制；系统分享仅在浏览器支持该文件时显示，亦可保存文件。卡片与详情预览自动适应区域，导出倍率独立设置。
 
-缩放 0.25–20×、速度 0.1–120 FPS；单批最多 50 个精灵、1600 万输出像素，单边不超过 8192，超限要求降低倍率或缩小批次。多文件导出合为 ZIP。首版无游戏提取、复杂包管理、桌面预设、MOV 或拖拽。iOS／Android 安装、存储回收及目标软件粘贴／分享体验尚未真机验证。
+缩放 0.25–20×，速度 0.1–120 FPS。安卓与 PWA 共用导出模块。PNG、GIF 和 APNG 逐帧处理，原始帧和输出帧各不超过 1600 万像素，输出单边不超过 8192 像素。每批最多 50 个精灵，按实际成品限制为 64 MB（64,000,000 字节）。多文件自动打包为 ZIP，最多 65,534 个文件，目录和文件头也计入大小。超出整段缓存预算的动画按需解码预览。手机端无游戏提取、桌面预设、MOV 或拖拽。
 
 运行以下命令生成原创测试素材并通过 Playwright 验证 PWA。Windows 默认使用 Edge，其他环境可设置 `PWA_BROWSER` 为浏览器可执行路径。测试使用独立浏览器上下文，截图与下载写入 `releases/mobile-pwa-check-*`。
 
 ```powershell
 .venv\Scripts\python tools/mobile/test_fixture.py --out releases/mobile-fixture-new
 node tools/mobile/test_pwa.cjs releases/mobile-pwa-new releases/mobile-fixture-new
+.venv\Scripts\python tools/mobile/test_gif.py
+.venv\Scripts\python tools/mobile/test_long_export.py releases/mobile-pwa-new
 ```
+
+`test_gif.py` 使用 Node.js 和 Pillow 核对调色板、透明度、LZW 字典与字节上限。`test_long_export.py` 也可以传入 APK 构建目录中的 `assets/web`，用 Playwright 模拟安卓保存与分享，用 Pillow 和 zipfile 检查 164 帧 5× 导出的像素、顺序和时长。测试结果保存在 `releases` 下的独立目录中。
 
 
 ## Android APK
 
-`tools/mobile/android` 使用安卓系统 WebView 加载 APK 内全部页面资源，无网络权限、无服务器和游戏提取依赖。Android 9 及以上，并需要支持 Deflate 解压的较新 Android System WebView。首次安装也可离线；ZIP 素材另行导入。原生文件选择、保存和分享已实现；图片复制已移除。本次安卓功能已通过用户验收。
+`tools/mobile/android` 使用安卓系统 WebView 加载 APK 内全部页面资源，无网络权限、无服务器和游戏提取依赖。Android 9 及以上，并需要支持 Deflate 解压的较新 Android System WebView。首次安装也可离线，ZIP 素材另行导入。支持原生文件选择、保存和分享。自动化回归使用模拟的安卓接口，系统文件选择器与接收应用仍需真机验证。
 
 Windows 构建准备 JDK（本机用 25.0.3），将 Google 官方仓库 `https://dl.google.com/android/repository/` 中的 `platform-35_r02.zip` 和 `build-tools_r35_windows.zip` 放到 `vendor/android/`。脚本核对 SDK 清单中的固定 SHA-1，从当前源码生成 APK，不需要 Gradle、npm 或旧发布包。
 
@@ -118,7 +132,7 @@ Windows 构建准备 JDK（本机用 25.0.3），将 Google 官方仓库 `https:
 .venv\Scripts\python tools/mobile/android/build.py --jdk D:/Development/Java/jdk-25.0.3 --out releases/android-new
 ```
 
-仅将输出中的 `UTdrSpriteLibrary-0.4.2-android.apk` 发给测试者，其余目录是本地构建依赖。安装时允许当前文件管理器／聊天软件安装此来源的应用。素材、收藏、设置保存在应用私有空间，卸载或清除应用数据会删除这些内容。保存到系统文件的位置由用户选择。应用私有 exports 目录内的分享副本超过 7 天未使用、且没有读取者时可自动清理。仅处理带分享标记的副本，保留旧版未标记的文件和用户另存的文件。
+仅将输出中的 `UTdrSpriteLibrary-0.4.3-android.apk` 发给测试者，其余目录是本地构建依赖。安装时允许当前文件管理器／聊天软件安装此来源的应用。素材、收藏、设置保存在应用私有空间，卸载或清除应用数据会删除这些内容。保存到系统文件的位置由用户选择。应用私有 exports 目录内的分享副本超过 7 天未使用、且没有读取者时可自动清理。仅处理带分享标记的副本，保留旧版未标记的文件和用户另存的文件。
 
 公开 APK 延续此前安装包的签名，以支持覆盖升级。维护者须备份 `vendor/android/offline-test.jks`，并持续使用同一密钥；密钥不进入源码或发布附件。构建只生成本地产物。
 

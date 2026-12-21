@@ -5,10 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>UTdrSpriteLibrary</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="game-fps.css">
 </head>
 <body>
 <header>
-  <div class="app-heading"><h1><img class="game-title" src="/ui-title.svg" alt="UTdrSpriteLibrary" width="357" height="48"></h1><p class="app-description">UT／DR 精灵素材管理与导出</p><button id="open-help" class="help-button" aria-haspopup="dialog">使用说明</button></div>
+  <div class="app-heading">
+    <h1><img class="game-title" src="/ui-title.svg" alt="UTdrSpriteLibrary" width="357" height="48"></h1>
+    <span id="app-version"></span>
+    <p class="app-description">UT／DR 精灵素材管理与导出</p>
+    <button id="open-help" class="help-button" aria-haspopup="dialog">使用说明</button>
+  </div>
   <div class="library-settings">
     <section class="menu-panel" aria-labelledby="library-title">
       <div class="panel-heading"><h2 id="library-title">素材包</h2><p id="library-summary" class="hint"></p><button id="manage-library">管理素材包</button></div>
@@ -66,6 +72,7 @@
   <section class="browser-panel menu-panel" aria-labelledby="browser-title">
     <div class="panel-heading">
       <h2 id="browser-title">素材浏览</h2>
+      <label class="game-fps-control" title="详情见右上角“使用说明”"><input id="game-fps" type="checkbox">游戏原速推荐</label>
       <label class="card-size-control">卡片大小 <input id="card-size" type="range" min="180" max="360" step="10" value="230"><output id="card-size-value" for="card-size">230 px</output></label>
     </div>
     <div class="search-controls">
@@ -125,6 +132,7 @@
     <dt>搜索与筛选</dt><dd>用空格组合关键词，用减号排除。例如 <code>spr walk -left</code> 查找同时包含 spr 和 walk 且不含 left 的名称。「更多筛选」可限制原始宽高和帧数。上下限相同表示精确匹配，留空表示不限。面积按原始宽度乘高度计算。</dd>
     <dt>勾选与收藏</dt><dd>卡片左上角勾选，右上角星星收藏。按住 Shift 再勾选或收藏另一项，可按当前顺序跨页操作。卡片大小只影响浏览。</dd>
     <dt>预览与单独导出</dt><dd>点击图片查看详情。预览和导出使用同一缩放倍率。选择 1× 查看原始大小，超出预览区时可滚动查看。切换到「全部帧」可对照各帧，点击帧图回到对应帧并暂停。帧号从 0 开始。选择「PNG 当前帧」可单独导出该帧。原始 PNG 保留原图。桌面版可把准备好的预览图拖到其他软件。</dd>
+    <dt>游戏原速推荐（测试，仅限DR，不完整）</dt><dd>开启后，打开精灵时会自动选中游戏中出现过的推荐速度。推荐按帧率从低到高排列，在速度菜单顶部标黄，可手动改选。没有推荐时沿用上次手动设置的速度。批量导出不受影响。已核对的好人汉化版中，同章相同变体也可参考原版速度。有些速度只用于一段动作，无法还原停顿或变速。</dd>
     <dt>批量导出与预设</dt><dd>勾选素材后批量导出 PNG、GIF、APNG 或透明 MOV。缩放范围 0.25–20×，速度 0.1–120 FPS。可保存常用预设；取消「使用预设」后才能编辑。批量与详情参数分别自动记忆。</dd>
     <dt>结果导出路径</dt><dd>在「常用目录」里保存并命名文件夹，之后可在主页或素材详情中切换。手动导出和拖拽共用当前目录，分别存入 normal 和 drag。移除常用目录或删除素材包都不会删除已有导出。命令行用法见程序 docs/CLI.md。</dd>
   </dl>
@@ -156,7 +164,7 @@
   <p id="detail-output-status" role="status"></p>
   <div class="action-toolbar detail-toolbar">
   <div class="controls parameter-fields detail-parameters">
-    <label>速度 <select id="detail-speed"><option value="30">30 FPS</option><option value="7.5">7.5 FPS</option><option value="3.75" selected>3.75 FPS</option><option value="custom">自定 FPS</option></select></label>
+    <label><span>速度 <small id="game-fps-hint" role="status" hidden></small></span><select id="detail-speed"><option value="30">30 FPS</option><option value="7.5">7.5 FPS</option><option value="3.75" selected>3.75 FPS</option><option value="custom">自定 FPS</option></select></label>
     <label id="detail-custom-label" hidden>预览 FPS <input id="detail-fps" type="number" min="0.1" max="120" step="any"></label>
     <label>缩放 <select id="detail-scale"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="5" selected>5×</option><option value="6">6×</option><option value="7">7×</option><option value="8">8×</option><option value="9">9×</option><option value="10">10×</option><option value="15">15×</option><option value="20">20×</option><option value="custom">自定义缩放</option></select></label>
     <label id="detail-custom-scale-label" hidden>倍率（0.25–20×）<input id="detail-custom-scale" type="number" min="0.25" max="20" step="any" value="5" required></label>
@@ -209,7 +217,7 @@
   </div>
   <div class="controls"><button id="start-import" class="primary">导入</button><button id="cancel-import" hidden>取消导入</button><span id="import-status" role="status"></span></div>
 </dialog>
-<script src="app.js"></script><script src="output.js"></script><script src="browse.js"></script><script src="preview.js"></script>
+<script src="game-fps.js"></script><script src="app.js"></script><script src="output.js"></script><script src="browse.js"></script><script src="preview.js"></script>
 <script src="library-ui.js"></script><script src="drag-ui.js"></script>
 </body>
 </html>

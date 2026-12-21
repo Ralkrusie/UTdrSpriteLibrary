@@ -2,20 +2,26 @@ import {isAndroid,nativeExport} from './native.js';
 import {SpriteArchive} from './archive.js';
 import {storage} from './storage.js';
 import {installBundled} from './bundled.js';
-import {apng,zip} from './encode.js';
-import {gif} from './gif.js';
+import {exportSprites,maxFramePixels} from './export.js';
 import {matchingSprites,outputSize} from './browse.js';
 const $=id=>document.getElementById(id),scales=[1,2,3,4,5,6,7,8,9,10,15,20],pageSize=36;
-let all=[],filtered=[],page=0,selected=new Set(),active=null,images=[],frame=0,playing=false,raf=0,epoch=0,generation=0,busy=false,cancelled=false,downloadURLs=[];
+let all=[],filtered=[],page=0,selected=new Set(),active=null,images=[],frame=0,playing=false,raf=0,epoch=0,generation=0,busy=false,cancelled=false,downloadURL=null;
 let archive=null,packId='',favorites=new Set(),settings={},packBusy=false;
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
-async function detail(v){return v}
 async function loadImage(path){if(!path)throw Error('此资源存在缺失帧');const source=archive,url=await source.image(path),i=new Image();try{i.src=url;await i.decode();return i}finally{URL.revokeObjectURL(url)}}
 async function thumbnail(img,path,source){try{const url=await source.image(path);if(!img.isConnected){URL.revokeObjectURL(url);return}img.onload=img.onerror=()=>URL.revokeObjectURL(url);img.src=url}catch{img.alt='图片读取失败'}}
 function saveSettings(){storage('settings','put',settings,'ui').catch(()=>{$('pack-status').textContent='设置保存失败，请检查存储空间'})}
 function favorite(id){favorites.has(id)?favorites.delete(id):favorites.add(id);storage('settings','put',[...favorites],'favorites:'+packId).catch(()=>{$('pack-status').textContent='收藏保存失败'});if($('favorites').checked)filter();else render();if(active)$('favorite-detail').textContent=favorites.has(active.id)?'★':'☆'}
 function scaleValue(prefix=''){return +$(prefix+'scale').value || +$(prefix+'custom-scale').value}
 function fps(prefix=''){const mode=$(prefix?prefix+'-speed':'speed').value;return mode==='custom'?+$(prefix?prefix+'-fps':'fps').value:+mode}
+const standardSpeeds=new Set(Array.from($('speed').options,o=>o.value));
+const gameSpeedMenu=createGameSpeedMenu($('speed'),$('fps'),$('game-fps-hint'),$('fps'),'',()=>{
+ if(playing)play();
+});
+function refreshGameFps(opening=false){
+ gameSpeedMenu.update($('game-fps').checked,archive?.meta,active,+$('chapter').value||null,opening);
+}
+$('game-fps').onchange=()=>refreshGameFps();
 const historyKey='sprites-'+Date.now();
 function showPanel(id){$(id).showModal();try{history.pushState({spritePage:historyKey,layer:id},'')}catch{}}
 function closePanel(id){if(history.state?.spritePage===historyKey&&history.state.layer===id)history.back();else $(id).close()}
@@ -43,8 +49,10 @@ async function paint(){
  $('scrub').value=index;$('frame').textContent=`帧 ${index} / ${images.length-1}`;
  waitingForFrame=true;
  try{
-  // Decode on first use. Keep the same bounded preview budget as before.
-  const image=await (images[index]??=loadImage(active.frames[index]));
+  // Cache a whole loop only when it fits the existing preview budget.
+  const image=await (active.previewPixels>maxFramePixels
+   ?loadImage(active.frames[index])
+   :(images[index]??=loadImage(active.frames[index])));
   if(token!==generation||frame!==index)return;
   const canvas=$('canvas'),ctx=canvas.getContext('2d');
   ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -141,6 +149,7 @@ function render(){const pages=Math.max(1,Math.ceil(filtered.length/pageSize));$(
 function open(v){
  generation++;
  active=v;images=[];frame=0;waitingForFrame=false;
+ refreshGameFps(true);
  $('export').disabled=true;$('name').textContent=v.name;
  $('favorite-detail').textContent=favorites.has(v.id)?'★':'☆';
  $('detail-status').textContent='正在读取帧…';
@@ -151,7 +160,7 @@ function open(v){
  showFrameGrid(false);dimensions();showPanel('detail');
  document.querySelector('#detail .detail-body').scrollTop=0;
  if(!v.count){$('detail-status').textContent='此资源没有位图帧';return}
- if(v.previewPixels>16000000||v.width*v.height>16000000){$('detail-status').textContent='此资源过大，请使用桌面版预览';return}
+ if(v.maxFramePixels>maxFramePixels||v.width*v.height>maxFramePixels){$('detail-status').textContent='此资源过大，请使用桌面版预览';return}
  images=new Array(v.count);
  for(const id of ['play','back','scrub','forward'])$(id).disabled=v.count<2;
  $('all-frames').hidden=v.count<2;
@@ -159,32 +168,65 @@ function open(v){
  paint();if(v.complete)play();
 }
 function abort(){if(cancelled)throw Error('已取消')}
-async function exportItems(items,format,scale,rate,current){if(busy)return;if(!Number.isFinite(scale)||scale<.25||scale>20){$('detail-status').textContent=$('status').textContent='缩放范围为 0.25–20×';return}if((format==='gif'||format==='apng')&&(!Number.isFinite(rate)||rate<.1||rate>120)){$('detail-status').textContent=$('status').textContent='FPS 范围为 0.1–120';return}pause();busy=true;cancelled=false;selection();showPanel('job');$('save-all').hidden=true;$('downloads').replaceChildren();$('job-close').hidden=true;$('cancel').hidden=false;for(const url of downloadURLs)URL.revokeObjectURL(url);downloadURLs=[];
- try{
-  if(items.length>50)throw Error('手机端每批最多 50 个精灵，请减少勾选');
-  let pixels=0;
-  for(const v of items){
-   if(!v.complete)throw Error(v.name+' 存在缺失帧');
-   if(v.previewPixels>16000000)throw Error('此资源原始帧过大，请使用桌面版');
-   const {width,height}=outputSize(v,scale);
-   pixels+=width*height*(format==='png'?1:v.count);
-   if(width>8192||height>8192)throw Error('尺寸过大，请降低缩放');
-  }
-  if(pixels>16000000)throw Error('本批导出超过手机处理上限，请降低缩放或减少勾选');
-  const files=[];let totalBytes=0,done=0;const total=items.reduce((n,v)=>n+(format==='png'?1:v.count),0);$('progress').max=total;$('progress').value=0;
-  for(const v of items){abort();const d=await detail(v),indices=format==='png'?[current]:d.frames.map((_,i)=>i),pngs=[],gifFrames=[],prefix=v.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+'_'+(v.chapters.length?'Ch'+v.chapters.join('-'):archive.meta.game)+(format==='gif'||format==='apng'?'_'+rate+'fps':'')+'_'+scale+'x';const canvas=document.createElement('canvas');Object.assign(canvas,outputSize(v,scale));const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
-   for(const i of indices){abort();$('job-status').textContent=`正在处理 ${++done}/${total} · ${v.name}`;const image=await loadImage(d.frames[i]);abort();ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);if(format==='gif')gifFrames.push(ctx.getImageData(0,0,canvas.width,canvas.height).data);const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));if(!blob)throw Error('浏览器无法生成此尺寸的图片');totalBytes+=blob.size;if(totalBytes>64000000)throw Error('导出文件过大，请减少本批内容');if(format==='apng')pngs.push(new Uint8Array(await blob.arrayBuffer()));else if(format!=='gif')files.push({name:prefix+'_'+String(i).padStart(4,'0')+'.png',blob});$('progress').value=done;await new Promise(r=>setTimeout(r,0))}
-   if(format==='apng')files.push({name:prefix+'.png',blob:apng(pngs,rate)});if(format==='gif')files.push({name:prefix+'.gif',blob:gif(gifFrames,canvas.width,canvas.height,rate)});canvas.width=canvas.height=1;
-  }
-  abort();const used=new Set();for(const file of files){const original=file.name;let n=2;while(used.has(file.name))file.name=original.replace(/(\.[^.]+)$/,'_'+n+++'$1');used.add(file.name)}if(files.length>1)files.splice(0,files.length,{name:'UTdrSpriteLibrary-export.zip',blob:await zip(files)});for(const file of files){const url=URL.createObjectURL(file.blob);downloadURLs.push(url);const link=node('a','保存 '+file.name);link.href=url;link.download=file.name;link.className='save-file';if(isAndroid)link.onclick=e=>{e.preventDefault();nativeExport(file.blob,file.name,'save').catch(e=>{$('job-status').textContent=e.message})};$('downloads').append(link);const share=node('button','分享文件');const f=new File([file.blob],file.name,{type:file.blob.type});if(isAndroid||navigator.canShare?.({files:[f]})){share.onclick=()=>(isAndroid?nativeExport(file.blob,file.name,'share'):navigator.share({files:[f]})).catch(e=>{if(e.name!=='AbortError')$('job-status').textContent='分享失败，可使用保存链接'});$('downloads').append(share)}}
-  $('save-all').hidden=files.length<2;$('job-status').textContent=`已生成 ${files.length} 个文件。`;
+function clearDownload(){
+ $('downloads').replaceChildren();
+ if(downloadURL)URL.revokeObjectURL(downloadURL);
+ downloadURL=null;
+}
+$('job').addEventListener('close',()=>{if(!$('job').open)clearDownload()});
 
- }catch(e){$('job-status').textContent=e.message}finally{busy=false;selection();$('cancel').hidden=true;$('job-close').hidden=false}
+function offerDownload({name,blob}){
+ const link=node('a','保存 '+name);
+ link.href=downloadURL=URL.createObjectURL(blob);
+ link.download=name;link.className='save-file';
+ if(isAndroid)link.onclick=e=>{
+  e.preventDefault();
+  nativeExport(blob,name,'save').catch(e=>{$('job-status').textContent=e.message});
+ };
+ $('downloads').append(link);
+ const files=[new File([blob],name,{type:blob.type})];
+ if(isAndroid||navigator.canShare?.({files})){
+  const share=node('button','分享文件');
+  share.onclick=()=>(isAndroid?nativeExport(blob,name,'share'):navigator.share({files})).catch(e=>{
+   if(e.name!=='AbortError')$('job-status').textContent='分享失败，可使用保存链接';
+  });
+  $('downloads').append(share);
+ }
+}
+
+async function exportItems(items,format,scale,rate,current){
+ if(busy)return;
+ if(!Number.isFinite(scale)||scale<.25||scale>20){
+  $('detail-status').textContent=$('status').textContent='缩放范围为 0.25–20×';return;
+ }
+ if((format==='gif'||format==='apng')&&(!Number.isFinite(rate)||rate<.1||rate>120)){
+  $('detail-status').textContent=$('status').textContent='FPS 范围为 0.1–120';return;
+ }
+ pause();busy=true;cancelled=false;selection();clearDownload();images.fill(null);
+ $('progress').value=0;$('job-close').hidden=true;$('cancel').hidden=false;showPanel('job');
+ try{
+  const result=await exportSprites(archive,items,{format,scale,rate,current},abort,(done,total,name)=>{
+   $('progress').max=total;$('progress').value=done;
+   $('job-status').textContent='正在处理 '+Math.min(done+1,total)+'/'+total+' · '+name;
+  });
+  abort();offerDownload(result);
+  $('job-status').textContent='已生成 1 个文件。';
+ }catch(e){
+  $('job-status').textContent=e.message;
+ }finally{
+  busy=false;selection();$('cancel').hidden=true;$('job-close').hidden=false;
+ }
 }
 for(const id of ['scale','batch-scale'])for(const n of scales){const o=node('option',n+'×');o.value=n;$(id).append(o);$(id).value='5'}
 for(const prefix of ['','batch-']){const speed=$(prefix+'speed'),custom=$(prefix+'fps');speed.onchange=()=>{custom.hidden=speed.value!=='custom';if(!prefix)play()};custom.oninput=()=>{if(!prefix)play()}}
-$('play').onclick=()=>playing?pause():play();$('scrub').oninput=()=>{pause();frame=+$('scrub').value;paint()};for(const [id,delta]of[['back',-1],['forward',1]])$(id).onclick=()=>{if(!images.length)return;pause();frame=(frame+delta+images.length)%images.length;paint()};$('close').onclick=()=>closePanel('detail');$('detail').oncancel=e=>{e.preventDefault();closePanel('detail')};$('detail').onclose=()=>{generation++;showFrameGrid(false);images=[];active=null};let resumePlayback=false;document.addEventListener('visibilitychange',()=>{if(document.hidden){resumePlayback=playing;pause()}else if(resumePlayback&&$('detail').open&&!$('job').open){resumePlayback=false;play()}});
-$('export').onclick=()=>active&&exportItems([active],$('format').value,scaleValue(),fps(),frame);$('export-batch').onclick=()=>exportItems(all.filter(v=>selected.has(v.id)),$('batch-format').value,scaleValue('batch-'),fps('batch'));$('cancel').onclick=()=>{cancelled=true;$('job-status').textContent='正在取消…'};$('job').oncancel=e=>{e.preventDefault();cancelled=true;closePanel('job')};$('job-close').onclick=()=>closePanel('job');$('save-all').onclick=async()=>{const links=[...$('downloads').querySelectorAll('a')];$('save-all').disabled=true;for(const link of links){if(!$('job').open)break;link.click();await new Promise(r=>setTimeout(r,350))}$('save-all').disabled=false;$('job-status').textContent='已请求逐张下载；若浏览器拦截，可点击下方单张保存。'};$('select-page').onclick=()=>{filtered.slice(page*pageSize,(page+1)*pageSize).filter(v=>v.complete).forEach(v=>selected.add(v.id));render()};$('clear').onclick=()=>{selected.clear();render()};$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};for(const id of ['search','chapter','multi','different','favorites'])$(id).addEventListener(id==='search'?'input':'change',filter);
+$('play').onclick=()=>playing?pause():play();$('scrub').oninput=()=>{pause();frame=+$('scrub').value;paint()};for(const [id,delta]of[['back',-1],['forward',1]])$(id).onclick=()=>{if(!images.length)return;pause();frame=(frame+delta+images.length)%images.length;paint()};$('close').onclick=()=>closePanel('detail');$('detail').oncancel=e=>{e.preventDefault();closePanel('detail')};
+$('detail').onclose=()=>{
+ if($('detail').open)return;
+ generation++;showFrameGrid(false);images=[];active=null;
+ refreshGameFps();
+};
+let resumePlayback=false;document.addEventListener('visibilitychange',()=>{if(document.hidden){resumePlayback=playing;pause()}else if(resumePlayback&&$('detail').open&&!$('job').open){resumePlayback=false;play()}});
+$('export').onclick=()=>active&&exportItems([active],$('format').value,scaleValue(),fps(),frame);$('export-batch').onclick=()=>exportItems(all.filter(v=>selected.has(v.id)),$('batch-format').value,scaleValue('batch-'),fps('batch'));$('cancel').onclick=()=>{cancelled=true;$('job-status').textContent='正在取消…'};$('job').oncancel=e=>{e.preventDefault();cancelled=true;closePanel('job')};$('job-close').onclick=()=>closePanel('job');$('select-page').onclick=()=>{filtered.slice(page*pageSize,(page+1)*pageSize).filter(v=>v.complete).forEach(v=>selected.add(v.id));render()};$('clear').onclick=()=>{selected.clear();render()};$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};for(const id of ['search','chapter','multi','different','favorites'])$(id).addEventListener(id==='search'?'input':'change',filter);
 
 function showPackSummary({meta,all}){
  let complete=0,partial=0,noBitmap=0;
@@ -221,14 +263,25 @@ $('import-pack').onclick=()=>$('pack-input').click();$('pack-input').onchange=e=
 $('packs').onchange=async()=>{if(packBusy)return;packBusy=true;try{await mount(await storage('packs','get',$('packs').value))}catch(e){$('pack-status').textContent=e.message}finally{packBusy=false}};
 $('remove-pack').onclick=async()=>{if(packBusy||!packId||!confirm('移除此设备保存的素材包？原始 ZIP 和收藏会保留。'))return;packBusy=true;try{await storage('packs','delete',packId);archive=null;packId='';all=[];selected.clear();filter();const records=await packList();if(records.length)await mount(records[0]);else{$('pack-status').textContent='导入桌面版导出的 ZIP 素材包';settings.pack='';saveSettings()}await packList()}catch(e){$('pack-status').textContent=e.message}finally{packBusy=false}};
 $('favorite-detail').onclick=()=>active&&favorite(active.id);
-const remember=['scale','custom-scale','speed','fps','format','batch-scale','batch-custom-scale','batch-speed','batch-fps','batch-format','card-size','multi','different','favorites'];
+const remember=['scale','custom-scale','speed','fps','format','batch-scale','batch-custom-scale','batch-speed','batch-fps','batch-format','card-size','multi','different','favorites','game-fps'];
 for(const prefix of ['','batch-']){
  const option=new Option('自定义缩放','custom');$(prefix+'scale').append(option);
  $(prefix+'scale').addEventListener('change',()=>{$(prefix+'custom-scale').hidden=$(prefix+'scale').value!=='custom';if(!prefix)dimensions()});
  $(prefix+'custom-scale').oninput=()=>{if(!prefix)dimensions()};
 }
 function cardSize(){document.documentElement.style.setProperty('--card-size',$('card-size').value+'px')}
-for(const id of remember)$(id).addEventListener('change',()=>{const e=$(id);if(e.type==='number'&&(!e.value||!e.checkValidity()))return;settings[id]=e.type==='checkbox'?e.checked:e.value;saveSettings();if(id==='card-size')cardSize()});
+for(const id of remember)$(id).addEventListener('change',()=>{
+ const e=$(id);
+ if(e.type==='number'&&(!e.value||!e.checkValidity()))return;
+ settings[id]=e.type==='checkbox'?e.checked:e.value;
+ // A recommendation may be absent when restoring settings or opening another sprite.
+ if(id==='speed'&&!standardSpeeds.has(e.value)){
+  settings.speed='custom';settings.fps=e.value;
+  $('fps').value=e.value;
+ }
+ saveSettings();
+ if(id==='card-size')cardSize();
+});
 if(!isAndroid){
 let installPrompt;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false});

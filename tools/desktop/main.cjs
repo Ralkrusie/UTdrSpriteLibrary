@@ -110,6 +110,7 @@ ipcMain.on('sprite:drag',(event,token)=>{
 });
 ipcMain.handle('sprite:reveal',(event,token)=>{trusted(event);const files=ready.get(token)?.savedFiles;if(files)shell.showItemInFolder(files[0])});
 const helpLinks=new Set(['https://github.com/Ralkrusie/UTdrSpriteLibrary/releases','https://wwaya.lanzouv.com/b01euw4aoh','https://space.bilibili.com/571877935','https://afdian.com/a/ralkrusie']);
+ipcMain.handle('sprite:version',event=>{trusted(event);return app.getVersion()});
 ipcMain.handle('sprite:open-external',(event,url)=>{trusted(event);if(!helpLinks.has(url))throw Error('无效外部链接');return shell.openExternal(url)});
 ipcMain.handle('sprite:pick',async(event,kind)=>{trusted(event);if(!['output','package','game','win','umt'].includes(kind))throw Error('无效选择类型');const result=await dialog.showOpenDialog(win,picker(kind));return result.canceled?'':result.filePaths[0]});
 ipcMain.handle('sprite:export-package',async(event,id)=>{
